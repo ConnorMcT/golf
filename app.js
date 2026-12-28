@@ -232,7 +232,8 @@ function reading() {
   const sug = near && toGo > 30 ? L.suggestClub(stocks(), like) : null, inHand = ready ? last.club : sug;
   let zone = null, zoneText = 'Pick a club to see where it should land. You can switch before you hit.';
   const club = inHand && (known[inHand] || (TYPICAL[inHand] && { yards: TYPICAL[inHand], src: 'typical', depth: TYPICAL[inHand] * 0.07 }));
-  if (club) {
+  if (ready && last.punch) zoneText = 'Punch out, so there’s no landing zone.';
+  else if (club) {
     const dir = L.bearing(from, via), yards = L.landing(from, dir, club.yards, wind, GROUND), spot = L.travel(from, dir, yards);
     zone = { club: inHand, yards, depth: club.depth, at: spot };
     zoneText = `${clubName(inHand)} should finish about ${yd(yards)}, leaving ${yd(L.yardsBetween(spot, aim))}. ${{ mine: 'From your good shots', typed: 'From the distance you typed in', typical: 'Based on a typical golfer, not you yet' }[club.src]}.`;
@@ -285,7 +286,7 @@ const viewLast = (s, n) => `<div class="last"><h2>How was the ${esc(clubName(s.c
   ${chips('strike', STRIKES, s.strike, 'three')}${chips('dir', DIRS, s.dir, 'three')}
   <button class="alt" data-a="mulligan" aria-pressed="${!!s.mulligan}">${s.mulligan ? 'Count it after all' : `Didn’t like it, ${n === 1 && active().hole === firstHole(active()) ? 'breakfast ball' : 'hitting another'}`}</button>
   <div class="chips trouble">${[['ob', 'OB'], ['water', 'Water'], ['lost', 'Lost']].map(([k, t]) => `<button data-a="result" data-v="${k}" aria-pressed="${s.result === k || (k === 'ob' && s.result === 'obdrop')}">${t}</button>`).join('')}
-  <button data-a="partial" aria-pressed="${!!s.partial}">Part swing</button><button data-a="wrong">Wrong club</button></div>
+  <button data-a="punch" aria-pressed="${!!s.punch}">Punch out</button><button data-a="partial" aria-pressed="${!!s.partial}">Part swing</button><button data-a="wrong">Wrong club</button></div>
   ${s.result === 'ob' || s.result === 'obdrop' ? chips('result', { ob: 'Replay it (+1)', obdrop: 'Drop near where it went out (+2)' }, s.result) : ''}
   <h3>Hit from</h3>${chips('lie', LIES, s.lie)}</div>`;
 
@@ -303,7 +304,7 @@ function viewDone(r, i) {
 }
 const shotLabel = (s) => {
   const y = L.shotYards(s);
-  return [s.mulligan ? `didn’t like it${y ? `, ${yd(y)} yd` : ''}` : s.result !== 'ok' ? L.RESULTS[s.result].label : y ? `${yd(y)} yd` : unfound(s) ? '' : s.end || !s.start ? 'no distance' : 'waiting for next ball', STRIKES[s.strike], s.dir && s.dir !== 'straight' ? DIRS[s.dir].toLowerCase() : '', s.partial ? 'part swing' : ''].filter(Boolean).join(', ');
+  return [s.mulligan ? `didn’t like it${y ? `, ${yd(y)} yd` : ''}` : s.result !== 'ok' ? L.RESULTS[s.result].label : y ? `${yd(y)} yd` : unfound(s) ? '' : s.end || !s.start ? 'no distance' : 'waiting for next ball', STRIKES[s.strike], s.dir && s.dir !== 'straight' ? DIRS[s.dir].toLowerCase() : '', s.partial ? 'part swing' : '', s.punch ? 'punch out' : ''].filter(Boolean).join(', ');
 };
 const shotList = (h, r, i, k) => (h.shots.length ? `<section class="list"><h2>${r.holes2 ? `Ball ${k + 1} on ${i + 1}` : `Shots on ${i + 1}`}</h2>${h.shots.map((s, n) =>
   `<button data-a="edit" data-v="${esc(r.id)}|${k}|${i}|${n}" class="${s.mulligan ? 'void' : ''}"><b>${esc(s.club)}</b><span>${esc(shotLabel(s))}</span><i>Edit</i></button>`).join('')}</section>` : '');
@@ -321,7 +322,7 @@ function viewClubs() {
     <span class="track">${s.yards.map((y) => `<i style="left:${(y / max) * 100}%"></i>`).join('')}${s.stock ? `<em style="left:${(s.stock / max) * 100}%"></em>` : ''}</span>
     <strong>${yd(s.stock)}</strong></button>`).join('')}
     <div class="axis"><b></b><span>${[0, 0.5, 1].map((f) => `<i style="left:${f * 100}%">${Math.round(max * f)}</i>`).join('')}</span><strong>yards</strong></div></div>
-  <p class="hint">Mishits, part swings and shots with weak GPS are left out. Tap a club for the detail.</p></section>`;
+  <p class="hint">Mishits, part swings, punch outs and shots with weak GPS are left out. Tap a club for the detail.</p></section>`;
 }
 function clubSheet(c) {
   const all = allShots(clubFilter).filter((s) => s.club === c), s = L.clubStats(all);
@@ -329,7 +330,7 @@ function clubSheet(c) {
   return `<h2>${esc(clubName(c))}</h2>${s.stock ? `<p class="figure"><strong>${yd(s.stock)}</strong> yards</p>
     <p>${s.basis === 'pure' ? `Middle of ${s.n} pure swings` : `From ${s.n} pure or okay swing${s.n > 1 ? 's' : ''}. It switches to pure only once you have ${L.MIN_PURE}`}. Shortest ${yd(s.min)}, longest ${yd(s.max)}.</p>` : '<p>No measured good shots yet.</p>'}
     <h3>With the wind</h3><dl>${w.map(([k, t]) => `<div><dt>${t}</dt><dd>${s.wind[k].n ? `${yd(s.wind[k].yards)} yd (${s.wind[k].n})` : '–'}</dd></div>`).join('')}</dl>
-    <h3>Strike</h3><dl>${Object.entries(STRIKES).map(([k, t]) => `<div><dt>${t}</dt><dd>${s.strike[k]}</dd></div>`).join('')}</dl>
+    <h3>Strike</h3><dl>${Object.entries(STRIKES).map(([k, t]) => `<div><dt>${t}</dt><dd>${s.strike[k]}</dd></div>`).join('')}<div><dt>Punch outs, not counted above</dt><dd>${s.punches}</dd></div></dl>
     <h3>Direction</h3><dl>${Object.entries(DIRS).map(([k, t]) => `<div><dt>${t}</dt><dd>${s.dir[k]}</dd></div>`).join('')}</dl>
     <button class="alt" data-a="close">Close</button>`;
 }
@@ -379,7 +380,7 @@ function editSheet() {
   return `<h2>Edit shot</h2><h3>Club</h3>${chips('e-club', Object.fromEntries([...new Set([...S.bag, s.club])].map((c) => [c, c])), s.club, 'clubs')}
     <h3>Strike</h3>${chips('e-strike', STRIKES, s.strike, 'three')}<h3>Direction</h3>${chips('e-dir', DIRS, s.dir, 'three')}
     <h3>Lie</h3>${chips('e-lie', LIES, s.lie)}<h3>What happened</h3>${chips('e-result', Object.fromEntries(Object.entries(L.RESULTS).map(([k, v]) => [k, v.label])), s.result)}
-    <div class="chips"><button data-a="e-mulligan" aria-pressed="${!!s.mulligan}">Mulligan</button><button data-a="e-partial" aria-pressed="${!!s.partial}">Part swing</button></div>
+    <div class="chips"><button data-a="e-mulligan" aria-pressed="${!!s.mulligan}">Mulligan</button><button data-a="e-punch" aria-pressed="${!!s.punch}">Punch out</button><button data-a="e-partial" aria-pressed="${!!s.partial}">Part swing</button></div>
     <h3>Distance</h3><label class="num"><input id="manual" type="number" inputmode="numeric" min="1" max="450" value="${s.manual || ''}" placeholder="${yd(L.yardsBetween(s.start, s.end))}"> yards, if GPS got it wrong</label>
     <button class="go" data-a="close">Done</button><button class="link bad" data-a="e-delete">Delete shot</button>`;
 }
@@ -444,7 +445,7 @@ function logShot(v, pos) {
   if (again) giveUp(prev);
   const replay = prev && (prev.mulligan || L.RESULTS[prev.result].replay);
   L.closeLastShot(h, pos);
-  h.shots.push({ club: v, lie: replay ? prev.lie : prev ? null : 'tee', start: pos || (replay ? prev.start : null), end: null, at: Date.now(), strike: null, dir: null, result: 'ok', partial: false, mulligan: false, manual: null, wind });
+  h.shots.push({ club: v, lie: replay ? prev.lie : prev ? null : 'tee', start: pos || (replay ? prev.start : null), end: null, at: Date.now(), strike: null, dir: null, result: 'ok', partial: false, punch: false, mulligan: false, manual: null, wind });
   const y = prev && !prev.mulligan && L.shotYards(prev), who = r.two ? `Ball ${ballOf(r) + 1}: ` : '';
   toast(who + (!pos ? `${clubName(v)} logged, but with no GPS position` : again ? 'Second ball. The first is saved as one you didn’t like' : y ? `${clubName(prev.club)} went ${yd(y)}. ${clubName(v)} logged` : `${clubName(v)} logged`), !pos,
     () => { h.shots.pop(); if (prev) Object.assign(prev, before); saveHole(); });
@@ -540,7 +541,7 @@ const A = {
   reopen() { const h = cur(); h.done = h.picked = false; h.override = null; saveHole(); },
   strike: (v) => lastShot((s) => { s.strike = s.strike === v ? null : v; }), dir: (v) => lastShot((s) => { s.dir = s.dir === v ? null : v; }),
   result: (v) => lastShot((s) => { setResult(s, s.result === v || (v === 'ob' && s.result === 'obdrop') ? 'ok' : v); }),
-  mulligan: () => lastShot((s) => { if (s.mulligan) s.mulligan = false; else giveUp(s); }), partial: () => lastShot((s) => { s.partial = !s.partial; }),
+  mulligan: () => lastShot((s) => { if (s.mulligan) s.mulligan = false; else giveUp(s); }), punch: () => lastShot((s) => { s.punch = !s.punch; }), partial: () => lastShot((s) => { s.partial = !s.partial; }),
   menu() { sheet(menuSheet()); }, close() { closeSheet(); draw(); },
   'r-tee'(v) { const r = active(); r.tee = v; S.teeLog = S.teeLog.map((x) => (x.round === r.id && x.hole === r.hole + 1 ? { ...x, tee: v } : x)); persist('settings'); saveHole(); sheet(menuSheet()); },
   'r-purpose'(v) { active().purpose = v; saveHole(); sheet(menuSheet()); }, 'r-game'(v) { active().game = v; saveHole(); sheet(menuSheet()); },
@@ -554,7 +555,7 @@ const A = {
   async delete(v) { try { await store.deleteRound(v); } catch { return toast('Couldn’t delete it. Try again.', true); } rounds = rounds.filter((r) => r.id !== v); if (S.activeId === v) { S.activeId = null; persist('settings'); } openRound = null; closeSheet(); draw(true); },
   edit(v) { const [id, k, i, n] = v.split('|'), round = rounds.find((r) => r.id === id), hole = balls(round)[k][i]; editing = { round, hole, shot: hole.shots[n] }; sheet(editSheet()); },
   'e-club': (v) => editShot((s) => { s.club = v; }), 'e-strike': (v) => editShot((s) => { s.strike = s.strike === v ? null : v; }), 'e-dir': (v) => editShot((s) => { s.dir = s.dir === v ? null : v; }),
-  'e-lie': (v) => editShot((s) => { s.lie = s.lie === v ? null : v; }), 'e-result': (v) => editShot((s) => setResult(s, v)), 'e-mulligan': () => editShot((s) => { s.mulligan = !s.mulligan; }), 'e-partial': () => editShot((s) => { s.partial = !s.partial; }),
+  'e-lie': (v) => editShot((s) => { s.lie = s.lie === v ? null : v; }), 'e-result': (v) => editShot((s) => setResult(s, v)), 'e-mulligan': () => editShot((s) => { s.mulligan = !s.mulligan; }), 'e-punch': () => editShot((s) => { s.punch = !s.punch; }), 'e-partial': () => editShot((s) => { s.partial = !s.partial; }),
   'e-delete'() {
     const { hole, shot, round } = editing, at = hole.shots.indexOf(shot), prev = hole.shots[at - 1];
     // The ball before really finished where the next remaining shot was played, not at the one being removed.
@@ -604,6 +605,11 @@ async function boot() {
   const d = await store.load();
   rounds = d.rounds; if (d.settings) S = { ...S, ...d.settings };
   if (!active()) S.activeId = null;
+  // Connor's 5 irons on 28 December 2026, up to 2:41 PM Pacific, were all punch outs but logged before the button existed.
+  const fixed = L.markPunches(rounds, '5i', Date.parse('2026-12-28T00:00-07:00'), Date.parse('2026-12-28T14:41:04-07:00'));
+  for (const { round } of fixed) await persist(round);
+  const n = fixed.reduce((k, f) => k + f.n, 0);
+  if (n) setTimeout(() => toast(`${n} five iron${n > 1 ? 's' : ''} from today marked as punch outs`), 600);
   draw();
 }
 boot().then(() => { refreshWind(); fillMissingWind(); }).catch((e) => { console.error(e); $('#view').innerHTML = '<p class="boot">Couldn’t open your saved rounds. If this is a private browsing window, open the app in a normal one.</p>'; });

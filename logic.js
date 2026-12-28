@@ -104,7 +104,7 @@ export const MAX_ACC_M = 15; // a fix worse than this makes the distance unrelia
 
 /** Can this shot tell us how far the club goes? Mishits are kept in the history but not here. */
 export function measurable(s) {
-  if (s.type === 'putt' || s.partial || s.strike === 'mis') return false;
+  if (s.type === 'putt' || s.partial || s.punch || s.strike === 'mis') return false;
   const y = shotYards(s);
   if (!y) return false;
   if (s.manual) return true;
@@ -116,7 +116,7 @@ export function measurable(s) {
  * With fewer than MIN_PURE of those, okay swings are let in and `basis` says so.
  */
 export function clubStats(shots) {
-  const usable = shots.filter(measurable);
+  const usable = shots.filter(measurable), swings = shots.filter((s) => !s.punch);
   const pure = usable.filter((s) => s.strike === 'pure');
   const good = usable.filter((s) => s.strike === 'pure' || s.strike === 'ok');
   const used = pure.length >= MIN_PURE ? pure : good;
@@ -129,6 +129,7 @@ export function clubStats(shots) {
   }
   return {
     total: shots.length,
+    punches: shots.length - swings.length,
     n: used.length,
     basis: pure.length >= MIN_PURE ? 'pure' : 'good',
     stock: median(yards),
@@ -136,8 +137,8 @@ export function clubStats(shots) {
     max: yards.length ? Math.max(...yards) : null,
     yards,
     wind: Object.fromEntries(Object.entries(split).map(([k, v]) => [k, { n: v.length, yards: median(v) }])),
-    strike: Object.fromEntries(['pure', 'ok', 'mis'].map((k) => [k, shots.filter((s) => s.strike === k).length])),
-    dir: Object.fromEntries(['left', 'straight', 'right'].map((k) => [k, shots.filter((s) => s.dir === k).length])),
+    strike: Object.fromEntries(['pure', 'ok', 'mis'].map((k) => [k, swings.filter((s) => s.strike === k).length])),
+    dir: Object.fromEntries(['left', 'straight', 'right'].map((k) => [k, swings.filter((s) => s.dir === k).length])),
   };
 }
 
@@ -223,4 +224,16 @@ export function usualTee(hole, logged, cardGap) {
   const tee = pt(hole.line[0]), n = logged.length;
   const along = n ? logged.reduce((s, x) => s + x.along, 0) / n : cardGap;
   return { along, n, ...travel(tee, bearing(tee, pt(hole.line[1])), along) };
+}
+
+/** Marks one club's shots in a time window as punch outs, unless that was already decided for the shot. Returns how many changed. */
+export function markPunches(rounds, club, from, until) {
+  const changed = [];
+  for (const r of rounds) {
+    let n = 0;
+    for (const h of [...r.holes, ...(r.holes2 || [])]) for (const s of h.shots)
+      if (s.club === club && s.at >= from && s.at < until && s.punch === undefined) { s.punch = true; n++; }
+    if (n) changed.push({ round: r, n });
+  }
+  return changed;
 }

@@ -104,3 +104,17 @@ test('a tee marked from the path lands on the hole, and marks average out', asyn
     assert.equal(L.usualTee(h, [], 30).along, 30);
   }
 });
+test('punch outs score but never count toward club distance', () => {
+  const p = shot({ end: north(60), punch: true });
+  assert.equal(L.shotStrokes(p), 1);
+  const s = L.clubStats([shot(), shot(), shot(), p, p]);
+  assert.deepEqual([s.n, s.punches, s.strike.pure, Math.round(s.stock)], [3, 2, 3, 150]);
+});
+test('marking earlier shots touches only that club, that window, and undecided shots', () => {
+  const mk = (club, at, o) => ({ club, at, ...o });
+  const shots = [mk('5i', 99), mk('5i', 100), mk('5i', 199), mk('5i', 200), mk('6i', 150), mk('5i', 150, { punch: false })];
+  const r = { holes: [{ shots }], holes2: [{ shots: [mk('5i', 150)] }] };
+  assert.equal(L.markPunches([r], '5i', 100, 200)[0].n, 3);
+  assert.deepEqual(shots.map((s) => s.punch), [undefined, true, true, undefined, undefined, false]);
+  assert.deepEqual(L.markPunches([r], '5i', 100, 200), []);
+});
