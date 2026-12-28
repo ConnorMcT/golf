@@ -46,3 +46,4 @@ dialog{width:min(560px,100%);max-width:100%;max-height:88dvh;margin:auto auto 0;
 .typed{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.typed label{font-weight:600}.typed input{display:block;width:100%;min-height:46px;margin-top:2px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 10px;font-size:16px}
 .starts{position:sticky;bottom:calc(58px + env(safe-area-inset-bottom,0px));margin:0 -16px;padding:0 16px 12px;background:var(--bg)}.starts .go{line-height:1.2}.starts small{display:block;font-size:15px;font-weight:400}
 .two{display:grid;grid-template-columns:1fr 1fr}.two button{min-height:56px;font-size:18px}summary{min-height:44px;display:flex;align-items:center;text-decoration:underline;cursor:pointer}
+.balls{padding:12px 16px 0;margin-top:0}.balls button{line-height:1.2}.balls small{display:block;font-size:14px;font-weight:400}

@@ -65,7 +65,7 @@ export async function currentWind() {
 }
 /** For shots logged with no signal: fill in the forecast for the hour they were hit, up to a week back. */
 export async function backfillWind(round) {
-  const missing = round.holes.flatMap((h) => h.shots).filter((s) => !s.wind);
+  const missing = [...round.holes, ...(round.holes2 || [])].flatMap((h) => h.shots).filter((s) => !s.wind);
   if (!missing.length || Date.now() - round.startedAt > 6.5 * 864e5) return false;
   const { hourly } = await ask(wx(`hourly=${VARS}&past_days=7&forecast_days=1`, missing.find((s) => s.start)?.start || COURSE.near));
   let changed = false;

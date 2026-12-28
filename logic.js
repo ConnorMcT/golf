@@ -68,7 +68,7 @@ export function roundStats(round, par) {
       if (s.mulligan) r.mulligans++;
       else r.penalties += RESULTS[s.result].pen;
     }
-    if (!h.done) return;
+    if (!h.done || h.picked) return;
     const score = holeScore(h);
     r.holes++;
     r.score += score;
