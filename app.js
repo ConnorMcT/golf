@@ -28,7 +28,7 @@ const firstHole = (r) => r.first ?? (r.length === 'back' ? 9 : 0);
 const SPOTS = { pin: 'Pin today', middle: 'Middle of green', front: 'Front of green', back: 'Back of green', water: 'Water', bunker: 'Bunker', ob: 'OB line', trees: 'Trees', layup: 'Good layup spot' };
 const PUTTS = { tap: 'Under 3 ft', short: '3–10 ft', mid: '10–25 ft', long: '25 ft+' };
 
-let S = { tee: 'Blue', bag: ['D', '3W', '5W', '4H', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'], pals: [], greens: {}, spots: [], typed: {}, activeId: null, lastBackup: null };
+let S = { tee: 'Blue', bag: ['D', '3W', '5W', '4H', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'], pals: [], greens: {}, spots: [], teeLog: [], typed: {}, activeId: null, lastBackup: null };
 let rounds = [];
 let tab = 'play';
 let openRound = null;
@@ -185,22 +185,36 @@ const teePicker = (act, sel) => {
 const palPicker = (sel, act) => `${S.pals.length ? chips(act, Object.fromEntries(S.pals.map((p) => [p, p])), sel) : ''}
   <form class="add" data-f="pal" data-act="${act}"><input id="pal-name" name="name" maxlength="24" autocomplete="off" placeholder="${S.pals.length ? 'Someone else' : 'Leave empty if solo'}" aria-label="Name"><button>Add</button></form>`;
 
+const teeLogs = (r, i) => S.teeLog.filter((x) => x.hole === i + 1 && x.tee === r.tee && x.round !== r.id);
+const usualTee = (r, i) => L.usualTee(MAP[i], teeLogs(r, i), COURSE.tees.Blue[i] - tees(r)[i]);
+/** Where today's markers are compared with the usual spot. */
+function teeText(r, h) {
+  if (!h.teeMark) return '';
+  const u = usualTee(r, r.hole), d = Math.round(h.teeMark.along - u.along);
+  const than = u.n ? `your average from ${u.n} earlier round${u.n > 1 ? 's' : ''}` : 'the card';
+  return `Today’s ${r.tee.toLowerCase()} tees are ${Math.abs(d) < 3 ? `about level with ${than}` : `about ${Math.abs(d)} yd ${d > 0 ? 'shorter' : 'longer'} than ${than}`}.`;
+}
+
 function reading() {
   const r = active(), h = cur();
   const me = mark() || (gps.pos && Date.now() - gps.pos.at < 15000 ? gps.pos : null);
   const last = h.shots.at(-1), hole = MAP[r.hole], aim = target(r);
   const flown = me && last?.start && !last.end && last.result === 'ok' && !last.mulligan ? L.yardsBetween(last.start, me) : null;
-  const toAim = me ? L.yardsBetween(me, aim) : null;
+  const ready = last && last.start && !last.end && !last.mulligan && last.result === 'ok' && (!me || L.yardsBetween(last.start, me) < 15);
+  // On a marked tee, measure from the markers rather than from the path.
+  const onTee = h.teeMark && me && L.yardsBetween(me, h.teeMark) < 60 && (!last || last.mulligan || (ready && last.lie === 'tee'));
+  const spot0 = onTee ? h.teeMark : me;
+  const toAim = me ? L.yardsBetween(spot0, aim) : null;
   // Standing at home looking at the app shouldn't read as a 6,000 yard approach.
   const near = toAim != null && toAim < 700;
-  // Before you reach the hole, everything is worked out from the blue tee on the map.
-  const from = near ? me : ll(hole.tee), toGo = L.yardsBetween(from, aim), line = L.bearing(from, aim);
+  // Before you reach the hole, everything is worked out from where the tee usually is.
+  const from = near ? spot0 : h.teeMark ?? usualTee(r, r.hole), toGo = L.yardsBetween(from, aim), line = L.bearing(from, aim);
   const bend = hole.line.length > 2 ? ll(hole.line[1]) : null;
   const via = bend && L.yardsBetween(from, bend) > 60 && L.yardsBetween(bend, ll(hole.middle)) < toGo - 30 ? bend : aim;
   let big, small, edges = '';
   if (near) {
-    const e = L.greenEdges(me, hole);
-    [big, small] = [yd(toAim), h.pin ? 'yards to the pin you saved' : 'yards to the middle'];
+    const e = L.greenEdges(from, hole);
+    [big, small] = [yd(toAim), `yards ${onTee ? 'from the markers ' : ''}to the ${h.pin ? 'pin you saved' : 'middle'}`];
     if (e.front > 5) edges = `Front ${yd(e.front)} · Back ${yd(e.back)}`;
   } else [big, small] = [tees(r)[r.hole], 'yards on the card'];
   const hazards = L.hazardsAhead(from, hole, toGo).slice(0, 5);
@@ -209,7 +223,6 @@ function reading() {
   const why = [rise == null ? 'slope unknown here' : Math.abs(rise) >= 1 ? `${yd(Math.abs(rise))} yd ${rise > 0 ? 'uphill' : 'downhill'}` : '', wind ? (Math.abs(head) >= 4 ? (head > 0 ? 'into the wind' : 'wind helping') : '') : 'no wind yet'].filter(Boolean).join(', ');
   const plays = toGo > 20 ? `Plays like ${yd(like)}${why ? ` (${why})` : ''}` : '';
   // The club in hand is the one just logged, until you walk away from that spot.
-  const ready = last && last.start && !last.end && !last.mulligan && last.result === 'ok' && (!me || L.yardsBetween(last.start, me) < 15);
   const sug = near && toGo > 30 ? L.suggestClub(stocks(), like) : null, inHand = ready ? last.club : sug;
   let zone = null, zoneText = 'Pick a club to see where it should land. You can switch before you hit.';
   const club = inHand && (known[inHand] || (TYPICAL[inHand] && { yards: TYPICAL[inHand], src: 'typical', depth: TYPICAL[inHand] * 0.07 }));
@@ -246,6 +259,7 @@ function viewPlay() {
     <p class="hint" id="zone">${esc(x.zoneText)}</p>
     ${last ? '' : '<p class="hint">Tapping a club saves where you’re standing. Tap one at each ball and the distances fill in.</p>'}
     ${h.shots.some(unfound) ? '<button class="alt" data-a="found">I’m at the one I didn’t like</button>' : ''}
+    ${h.shots.some((s) => !s.mulligan && s.lie !== 'tee') ? '' : `${h.teeMark ? `<p>${esc(teeText(r, h))}</p>` : ''}<button class="alt" data-a="teemark">${h.teeMark ? 'Mark the tee spot again' : 'I’m level with the tee markers'}</button>`}
     <div class="pair"><button class="alt" data-a="green" ${last ? '' : 'disabled'}>Ball’s on the green</button><button class="alt" data-a="spots">Save a spot</button></div>
     ${last ? viewLast(last, h.shots.length) : ''}
   </section>`}
@@ -444,6 +458,17 @@ const A = {
     const was = prev.club; prev.club = v; prev.at = Date.now(); saveHole();
     toast(`Switched to ${clubName(v).toLowerCase()}`, false, () => { prev.club = was; logShot(v, pos); }, 'No, it’s a new shot');
   }),
+  teemark: () => withFix((pos) => {
+    if (!pos) return toast('No GPS position yet. Try again in a moment.', true);
+    const r = active(), h = cur(), i = r.hole, spot = L.teeSpot(MAP[i], pos);
+    if (!spot) return toast(`You don’t look to be near the tee on hole ${i + 1}. Nothing saved.`, true);
+    const oldMark = h.teeMark, oldLog = S.teeLog;
+    h.teeMark = spot;
+    // One entry per round, so marking twice corrects the first instead of counting double.
+    S.teeLog = [...oldLog.filter((x) => !(x.round === r.id && x.hole === i + 1)), { hole: i + 1, tee: r.tee, round: r.id, along: spot.along, lat: spot.lat, lng: spot.lng, acc: pos.acc, at: Date.now() }];
+    persist('settings'); saveHole();
+    toast('Tee spot saved', false, () => { h.teeMark = oldMark; S.teeLog = oldLog; persist('settings'); saveHole(); });
+  }),
   found: () => withFix((pos) => {
     if (!pos) return toast('No GPS position yet. Try again in a moment.', true);
     const s = cur().shots.find(unfound); s.end = pos;
@@ -478,7 +503,7 @@ const A = {
   result: (v) => lastShot((s) => { setResult(s, s.result === v || (v === 'ob' && s.result === 'obdrop') ? 'ok' : v); }),
   mulligan: () => lastShot((s) => { if (s.mulligan) s.mulligan = false; else giveUp(s); }), partial: () => lastShot((s) => { s.partial = !s.partial; }),
   menu() { sheet(menuSheet()); }, close() { closeSheet(); draw(); },
-  'r-tee'(v) { active().tee = v; saveHole(); sheet(menuSheet()); },
+  'r-tee'(v) { const r = active(); r.tee = v; S.teeLog = S.teeLog.map((x) => (x.round === r.id && x.hole === r.hole + 1 ? { ...x, tee: v } : x)); persist('settings'); saveHole(); sheet(menuSheet()); },
   'r-purpose'(v) { active().purpose = v; saveHole(); sheet(menuSheet()); }, 'r-game'(v) { active().game = v; saveHole(); sheet(menuSheet()); },
   'r-pal'(v) { const r = active(); r.pals = toggle(r.pals, v); saveHole(); sheet(menuSheet()); },
   override(v) { const h = cur(); h.override = Number(v); h.done = true; closeSheet(); saveHole(); },

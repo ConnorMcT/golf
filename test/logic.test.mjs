@@ -90,3 +90,17 @@ test('slope and wind move the landing spot the right way', async () => {
   assert.ok(L.landing(tee, line, 160, { speed: 25, dir: line + 180 }, GROUND) > flat + 5);
   assert.ok(Math.abs(L.yardsBetween(tee, L.travel(tee, line, 150)) - 150) < 0.5);
 });
+test('a tee marked from the path lands on the hole, and marks average out', async () => {
+  const { MAP } = await import('../map.js');
+  const p = ([lat, lng]) => ({ lat, lng });
+  for (const h of MAP) {
+    const tee = p(h.line[0]), line = L.bearing(tee, p(h.line[1]));
+    const onPath = L.travel(L.travel(tee, line, 12), line + 90, 25);
+    const s = L.teeSpot(h, onPath);
+    assert.ok(Math.abs(s.along - 12) < 0.5 && L.yardsBetween(s, L.travel(tee, line, 12)) < 0.5);
+    assert.equal(L.teeSpot(h, L.travel(tee, line, 220)), null);
+    const back = L.teeSpot(h, L.travel(tee, line, -6));
+    assert.ok(Math.abs(L.usualTee(h, [s, back], 0).along - 3) < 0.5);
+    assert.equal(L.usualTee(h, [], 30).along, 30);
+  }
+});

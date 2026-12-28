@@ -208,3 +208,19 @@ export function landing(from, line, stock, wind, ground) {
   }
   return Math.max(0, d);
 }
+
+/**
+ * Turns "level with the markers, off to one side on the path" into a spot on the tee: how far up the
+ * hole you are is kept, the sideways part is dropped. Null when you're nowhere near this tee.
+ */
+export function teeSpot(hole, me) {
+  const tee = pt(hole.line[0]), line = bearing(tee, pt(hole.line[1])), q = project(tee, line, me);
+  if (Math.abs(q.right) > 60 || q.along < -60 || q.along > 150) return null;
+  return { along: q.along, ...travel(tee, line, q.along) };
+}
+/** Usual spot for a tee: the average of what's been logged, or else where the card yardage puts it. */
+export function usualTee(hole, logged, cardGap) {
+  const tee = pt(hole.line[0]), n = logged.length;
+  const along = n ? logged.reduce((s, x) => s + x.along, 0) / n : cardGap;
+  return { along, n, ...travel(tee, bearing(tee, pt(hole.line[1])), along) };
+}
