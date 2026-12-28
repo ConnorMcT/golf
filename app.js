@@ -203,7 +203,7 @@ function teeText(r, h) {
 
 function reading() {
   const r = active(), h = cur(), { pin, teeMark } = r.holes[r.hole];
-  const me = mark() || (gps.pos && Date.now() - gps.pos.at < 15000 ? gps.pos : null);
+  const me = mark() || (gps.pos && Date.now() - gps.pos.at < 60000 ? gps.pos : null);
   const last = h.shots.at(-1), hole = MAP[r.hole], aim = target(r);
   const flown = me && last?.start && !last.end && last.result === 'ok' && !last.mulligan ? L.yardsBetween(last.start, me) : null;
   const ready = last && last.start && !last.end && !last.mulligan && last.result === 'ok' && (!me || L.yardsBetween(last.start, me) < 15);
@@ -237,7 +237,7 @@ function reading() {
     zone = { club: inHand, yards, depth: club.depth, at: spot };
     zoneText = `${clubName(inHand)} should finish about ${yd(yards)}, leaving ${yd(L.yardsBetween(spot, aim))}. ${{ mine: 'From your good shots', typed: 'From the distance you typed in', typical: 'Based on a typical golfer, not you yet' }[club.src]}.`;
   }
-  const sig = gps.state === 'denied' ? 'Location is off for this app' : gps.state === 'none' ? 'This phone has no GPS' : me ? `GPS within ${Math.round(me.acc * L.M_TO_YD)} yd` : 'Finding you…';
+  const sig = gps.state === 'denied' ? 'Location is off for this app' : gps.state === 'none' ? 'This phone has no GPS' : gps.state === 'rough' && !me ? 'Only a rough location. Turn on Precise Location' : me ? `GPS within ${Math.round(me.acc * L.M_TO_YD)} yd` : 'Finding you…';
   return { big, small, edges, hazards, flown: flown != null && flown > 5 ? `${yd(flown)} from your last shot` : '', from, aim, via, plays, zone, zoneText, sug, like, line, sig, poor: !me || me.acc > L.MAX_ACC_M };
 }
 const hazardRows = (x) => x.hazards.map((z) => `<div><dt>${z.type === 'water' ? 'Water' : 'Bunker'} ${z.side}</dt><dd>${yd(z.reach)} to reach, ${yd(z.clear)} to clear</dd></div>`).join('');

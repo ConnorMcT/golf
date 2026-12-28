@@ -5,7 +5,10 @@ let watchId = null;
 let fixes = [];
 export const gps = { state: 'off', pos: null };
 
+// Beyond this the phone is only giving a rough area, which would put you on the wrong hole.
+const ROUGH_M = 100;
 function addFix({ coords: c }) {
+  if (c.accuracy > ROUGH_M) { gps.state = 'rough'; return; }
   const p = { lat: c.latitude, lng: c.longitude, alt: c.altitude, acc: Math.round(c.accuracy), at: Date.now() };
   fixes = [...fixes.filter((f) => p.at - f.at < 3000), p];
   gps.state = 'ok';
@@ -17,7 +20,15 @@ export function startGPS(onFix) {
   gps.state = 'waiting';
   watchId = navigator.geolocation.watchPosition(
     (p) => { addFix(p); onFix(); },
-    (e) => { gps.state = e.code === 1 ? 'denied' : 'waiting'; onFix(); },
+    (e) => {
+      if (e.code === 1) {
+        // This watch is dead for good. Drop it, so that allowing location is noticed without reopening the app.
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+        gps.state = 'denied';
+      } else if (!gps.pos) gps.state = 'waiting'; // a phone lying still can time out while its last position is still good
+      onFix();
+    },
     { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
   );
 }
@@ -42,7 +53,7 @@ export async function getFix() {
   if (!mark()) navigator.geolocation?.getCurrentPosition(addFix, () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 });
   for (;;) {
     const p = mark();
-    if ((p && p.acc <= 15) || Date.now() > until || gps.state === 'denied') return p;
+    if ((p && p.acc <= 15) || Date.now() > until || (gps.state === 'denied' && watchId == null)) return p;
     await new Promise((r) => setTimeout(r, 200));
   }
 }
