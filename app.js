@@ -216,7 +216,7 @@ function reading() {
   // Before you reach the hole, everything is worked out from where the tee usually is.
   const from = near ? spot0 : teeMark ?? usualTee(r, r.hole), toGo = L.yardsBetween(from, aim), line = L.bearing(from, aim);
   const bend = hole.line.length > 2 ? ll(hole.line[1]) : null;
-  const via = bend && L.yardsBetween(from, bend) > 60 && L.yardsBetween(bend, ll(hole.middle)) < toGo - 30 ? bend : aim;
+  let via = bend && L.yardsBetween(from, bend) > 60 && L.yardsBetween(bend, ll(hole.middle)) < toGo - 30 ? bend : aim;
   let big, small, edges = '';
   if (near) {
     const e = L.greenEdges(from, hole);
@@ -232,6 +232,8 @@ function reading() {
   const sug = near && toGo > 30 ? L.suggestClub(stocks(), like) : null, inHand = ready ? last.club : sug;
   let zone = null, zoneText = 'Pick a club to see where it should land. You can switch before you hit.';
   const club = inHand && (known[inHand] || (TYPICAL[inHand] && { yards: TYPICAL[inHand], src: 'typical', depth: TYPICAL[inHand] * 0.07 }));
+  // A club that goes well past the corner is hit at the green, not on through the bend.
+  if (club && via !== aim && club.yards > L.yardsBetween(from, bend) + 30) via = aim;
   if (ready && last.punch) zoneText = 'Punch out, so there’s no landing zone.';
   else if (club) {
     const dir = L.bearing(from, via), yards = L.landing(from, dir, club.yards, wind, GROUND), spot = L.travel(from, dir, yards);
@@ -264,6 +266,7 @@ function viewPlay() {
   ${h.done ? viewDone(r, i) : h.onGreen ? viewGreen(h) : `<section>
     <h2>${last ? 'At your next ball? Pick the club' : 'Pick a club to log your first shot'}${sug ? `<small>${esc(clubName(sug))} fits ${yd(x.like)}</small>` : ''}</h2>
     <div class="chips clubs">${S.bag.map((c) => `<button data-a="hit" data-v="${esc(c)}" class="${c === sug ? 'sug' : ''}">${esc(c)}</button>`).join('')}</div>
+    ${last ? `<button class="alt" data-a="undo">Undo last shot (${esc(clubName(last.club).toLowerCase())})</button>` : ''}
     <p class="hint" id="zone">${esc(x.zoneText)}</p>
     ${last ? '' : '<p class="hint">Tapping a club saves where you’re standing. Tap one at each ball and the distances fill in.</p>'}
     ${h.shots.some(unfound) ? '<button class="alt" data-a="found">I’m at the one I didn’t like</button>' : ''}
@@ -436,6 +439,16 @@ function afterHole() {
   else saveHole();
 }
 function lastShot(fn) { const s = cur()?.shots.at(-1); if (s) { fn(s); saveHole(); } }
+/** Takes a shot out, as if it had never been logged, and offers to put it back. */
+function removeShot(round, hole, shot) {
+  const at = hole.shots.indexOf(shot), prev = hole.shots[at - 1], before = prev && { end: prev.end, mulligan: prev.mulligan, strike: prev.strike };
+  if (prev && shot.gaveUp) { prev.mulligan = false; prev.strike = shot.gaveUp.strike; }
+  // The ball before really finished where the next remaining shot was played, not at the one being removed.
+  else if (prev?.end && prev.result === 'ok' && !prev.mulligan) prev.end = hole.shots[at + 1]?.start ?? shot.end;
+  hole.shots.splice(at, 1);
+  persist(round); draw();
+  toast(`${clubName(shot.club)} removed`, false, () => { hole.shots.splice(at, 0, shot); if (prev) Object.assign(prev, before); persist(round); draw(); }, 'Put it back');
+}
 function logShot(v, pos) {
   const r = active(), h = cur(), prev = h.shots.at(-1), before = prev && structuredClone(prev);
   // Two balls from the same tee: the first is the one that was given up on.
@@ -445,7 +458,7 @@ function logShot(v, pos) {
   if (again) giveUp(prev);
   const replay = prev && (prev.mulligan || L.RESULTS[prev.result].replay);
   L.closeLastShot(h, pos);
-  h.shots.push({ club: v, lie: replay ? prev.lie : prev ? null : 'tee', start: pos || (replay ? prev.start : null), end: null, at: Date.now(), strike: null, dir: null, result: 'ok', partial: false, punch: false, mulligan: false, manual: null, wind });
+  h.shots.push({ club: v, lie: replay ? prev.lie : prev ? null : 'tee', start: pos || (replay ? prev.start : null), end: null, at: Date.now(), strike: null, dir: null, result: 'ok', partial: false, punch: false, mulligan: false, manual: null, wind, ...(again && { gaveUp: { strike: before.strike } }) });
   const y = prev && !prev.mulligan && L.shotYards(prev), who = r.two ? `Ball ${ballOf(r) + 1}: ` : '';
   toast(who + (!pos ? `${clubName(v)} logged, but with no GPS position` : again ? 'Second ball. The first is saved as one you didn’t like' : y ? `${clubName(prev.club)} went ${yd(y)}. ${clubName(v)} logged` : `${clubName(v)} logged`), !pos,
     () => { h.shots.pop(); if (prev) Object.assign(prev, before); saveHole(); });
@@ -514,6 +527,7 @@ const A = {
     const s = cur().shots.find(unfound); s.end = pos;
     toast(`That ${clubName(s.club).toLowerCase()} went ${yd(L.yardsBetween(s.start, pos))} yards`, false, () => { s.end = null; saveHole(); }); saveHole();
   }),
+  undo() { const s = cur().shots.at(-1); if (s && !busy) removeShot(active(), cur(), s); },
   wrong() { const r = active(); A.edit(`${r.id}|${ballOf(r)}|${r.hole}|${cur().shots.length - 1}`); },
   green: () => withFix((pos) => {
     const h = cur(), prev = h.shots.at(-1); L.closeLastShot(h, pos); h.onGreen = true;
@@ -557,12 +571,8 @@ const A = {
   'e-club': (v) => editShot((s) => { s.club = v; }), 'e-strike': (v) => editShot((s) => { s.strike = s.strike === v ? null : v; }), 'e-dir': (v) => editShot((s) => { s.dir = s.dir === v ? null : v; }),
   'e-lie': (v) => editShot((s) => { s.lie = s.lie === v ? null : v; }), 'e-result': (v) => editShot((s) => setResult(s, v)), 'e-mulligan': () => editShot((s) => { s.mulligan = !s.mulligan; }), 'e-punch': () => editShot((s) => { s.punch = !s.punch; }), 'e-partial': () => editShot((s) => { s.partial = !s.partial; }),
   'e-delete'() {
-    const { hole, shot, round } = editing, at = hole.shots.indexOf(shot), prev = hole.shots[at - 1];
-    // The ball before really finished where the next remaining shot was played, not at the one being removed.
-    const old = prev?.end;
-    if (prev?.end && prev.result === 'ok') prev.end = hole.shots[at + 1]?.start ?? shot.end;
-    hole.shots.splice(at, 1); persist(round); closeSheet(); draw();
-    toast('Shot deleted', false, () => { hole.shots.splice(at, 0, shot); if (prev) prev.end = old; persist(round); draw(); });
+    const { hole, shot, round } = editing;
+    closeSheet(); removeShot(round, hole, shot);
   },
   filter(v) { clubFilter = v; draw(); }, clubinfo(v) { sheet(clubSheet(v)); },
   bag(v) { S.bag = CLUBS.map((c) => c[0]).filter((c) => toggle(S.bag, v).includes(c)); persist('settings'); draw(); },
@@ -613,4 +623,18 @@ async function boot() {
   draw();
 }
 boot().then(() => { refreshWind(); fillMissingWind(); }).catch((e) => { console.error(e); $('#view').innerHTML = '<p class="boot">Couldn’t open your saved rounds. If this is a private browsing window, open the app in a normal one.</p>'; });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('offline copy', e));
+
+// A new version is fetched in the background. It loads on a tap, or by itself the next time the phone comes back to the app.
+if ('serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker;
+  let fresh = false;
+  const had = !!sw.controller; // the very first install isn't an update
+  sw.addEventListener('controllerchange', () => { if (!had) return; fresh = true; toast('An update is ready', false, () => location.reload(), 'Load it'); });
+  sw.register('sw.js').then((reg) => {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) return;
+      if (fresh && !busy && !$('#sheet').open) location.reload();
+      else if (navigator.onLine) reg.update().catch(() => {});
+    });
+  }).catch((e) => console.warn('offline copy', e));
+}
