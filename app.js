@@ -22,7 +22,9 @@ const STRIKES = { pure: 'Pure', ok: 'Okay', mis: 'Mishit' };
 const DIRS = { left: 'Left', straight: 'Straight', right: 'Right' };
 const PURPOSES = { fun: 'For fun', counts: 'Counts', practice: 'Practice' };
 const GAMES = { stroke: 'Stroke play', match: 'Match play', skins: 'Skins', stableford: 'Stableford', scramble: 'Scramble', wolf: 'Wolf', other: 'Something else' };
-const LENGTHS = { 18: '18 holes', front: 'Front 9', back: 'Back 9' };
+const LENGTHS = { 18: '18 holes', 9: '9 holes' };
+/** Index of the hole the round starts on. Rounds saved before `first` existed only started on 10 for a back nine. */
+const firstHole = (r) => r.first ?? (r.length === 'back' ? 9 : 0);
 const SPOTS = { pin: 'Pin today', middle: 'Middle of green', front: 'Front of green', back: 'Back of green', water: 'Water', bunker: 'Bunker', ob: 'OB line', trees: 'Trees', layup: 'Good layup spot' };
 const PUTTS = { tap: 'Under 3 ft', short: '3–10 ft', mid: '10–25 ft', long: '25 ft+' };
 
@@ -172,7 +174,7 @@ function viewStart() {
     <h2>Playing with</h2>${palPicker(setup.pals, 'set-pal')}
     <h2>Game</h2>${chips('set-game', GAMES, setup.game)}
     <p class="hint">The game is saved as a label for now. Scoring it comes later.</p>
-    <button class="go" data-a="start">Tee off</button></section>`;
+    <div class="pair starts"><button class="go" data-a="start" data-v="front">Start front nine<small>Hole 1</small></button><button class="go" data-a="start" data-v="back">Start back nine<small>Hole 10</small></button></div></section>`;
 }
 const palPicker = (sel, act) => `${S.pals.length ? chips(act, Object.fromEntries(S.pals.map((p) => [p, p])), sel) : ''}
   <form class="add" data-f="pal" data-act="${act}"><input id="pal-name" name="name" maxlength="24" autocomplete="off" placeholder="${S.pals.length ? 'Someone else' : 'Leave empty if solo'}" aria-label="Name"><button>Add</button></form>`;
@@ -248,7 +250,7 @@ function viewPlay() {
 const unfound = (s) => s.mulligan && s.start && !s.end && !s.manual;
 const viewLast = (s, n) => `<div class="last"><h2>How was the ${esc(clubName(s.club).toLowerCase())}?<small>Shot ${n}</small></h2>
   ${chips('strike', STRIKES, s.strike, 'three')}${chips('dir', DIRS, s.dir, 'three')}
-  <button class="alt" data-a="mulligan" aria-pressed="${!!s.mulligan}">${s.mulligan ? 'Count it after all' : `Didn’t like it, ${n === 1 && active().hole === (active().length === 'back' ? 9 : 0) ? 'breakfast ball' : 'hitting another'}`}</button>
+  <button class="alt" data-a="mulligan" aria-pressed="${!!s.mulligan}">${s.mulligan ? 'Count it after all' : `Didn’t like it, ${n === 1 && active().hole === firstHole(active()) ? 'breakfast ball' : 'hitting another'}`}</button>
   <div class="chips trouble">${[['ob', 'OB'], ['water', 'Water'], ['lost', 'Lost']].map(([k, t]) => `<button data-a="result" data-v="${k}" aria-pressed="${s.result === k || (k === 'ob' && s.result === 'obdrop')}">${t}</button>`).join('')}
   <button data-a="partial" aria-pressed="${!!s.partial}">Part swing</button><button data-a="wrong">Wrong club</button></div>
   ${s.result === 'ob' || s.result === 'obdrop' ? chips('result', { ob: 'Replay it (+1)', obdrop: 'Drop near where it went out (+2)' }, s.result) : ''}
@@ -421,10 +423,10 @@ const A = {
   tee(v) { S.tee = v; persist('settings'); draw(); },
   'set-purpose'(v) { setup.purpose = v; draw(); }, 'set-game'(v) { setup.game = v; draw(); }, 'set-length'(v) { setup.length = v; draw(); },
   'set-pal'(v) { setup.pals = toggle(setup.pals, v); draw(); },
-  async start() {
-    const r = { id: crypto.randomUUID(), v: 1, course: COURSE.id, tee: S.tee, startedAt: Date.now(), endedAt: null, ...setup, hole: 0, holes: COURSE.par.map(() => ({ shots: [], putts: null, firstPutt: null, onGreen: false, done: false, override: null })) };
+  start(v) {
+    const r = { id: crypto.randomUUID(), v: 1, course: COURSE.id, tee: S.tee, startedAt: Date.now(), endedAt: null, ...setup, length: setup.length === '9' ? v : '18', first: v === 'back' ? 9 : 0, hole: 0, holes: COURSE.par.map(() => ({ shots: [], putts: null, firstPutt: null, onGreen: false, done: false, override: null })) };
     rounds.unshift(r); S.activeId = r.id; store.keep(); persist('settings');
-    goHole(r.length === 'back' ? 9 : 0); refreshWind();
+    goHole(r.first); refreshWind();
   },
   hole(v) { const r = active(); let i = r.hole; do i = (i + Number(v) + 18) % 18; while (!inRound(r, i)); goHole(i); },
   lie: (v) => lastShot((s) => { s.lie = s.lie === v ? null : v; }),
