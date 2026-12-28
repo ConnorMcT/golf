@@ -118,3 +118,8 @@ test('marking earlier shots touches only that club, that window, and undecided s
   assert.deepEqual(shots.map((s) => s.punch), [undefined, true, true, undefined, undefined, false]);
   assert.deepEqual(L.markPunches([r], '5i', 100, 200), []);
 });
+test('the version shown in Setup matches the one phones download', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const read = (f) => readFile(new URL(`../${f}`, import.meta.url), 'utf8');
+  assert.equal((await read('app.js')).match(/const VERSION = (\d+)/)[1], (await read('sw.js')).match(/'golf-(\d+)'/)[1]);
+});

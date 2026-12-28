@@ -5,6 +5,7 @@ import * as store from './store.js';
 import * as L from './logic.js';
 import { gps, startGPS, stopGPS, mark, getFix, currentWind, backfillWind } from './device.js';
 
+const VERSION = 12; // same number as in sw.js
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const yd = (n) => (n == null ? '–' : Math.round(n));
@@ -309,8 +310,8 @@ const shotLabel = (s) => {
   const y = L.shotYards(s);
   return [s.mulligan ? `didn’t like it${y ? `, ${yd(y)} yd` : ''}` : s.result !== 'ok' ? L.RESULTS[s.result].label : y ? `${yd(y)} yd` : unfound(s) ? '' : s.end || !s.start ? 'no distance' : 'waiting for next ball', STRIKES[s.strike], s.dir && s.dir !== 'straight' ? DIRS[s.dir].toLowerCase() : '', s.partial ? 'part swing' : '', s.punch ? 'punch out' : ''].filter(Boolean).join(', ');
 };
-const shotList = (h, r, i, k) => (h.shots.length ? `<section class="list"><h2>${r.holes2 ? `Ball ${k + 1} on ${i + 1}` : `Shots on ${i + 1}`}</h2>${h.shots.map((s, n) =>
-  `<button data-a="edit" data-v="${esc(r.id)}|${k}|${i}|${n}" class="${s.mulligan ? 'void' : ''}"><b>${esc(s.club)}</b><span>${esc(shotLabel(s))}</span><i>Edit</i></button>`).join('')}${h.shots.some((s) => s.added) ? '' : `<button data-a="missed" data-v="${esc(r.id)}|${k}|${i}" class="addshot">Add a tee shot I forgot</button>`}</section>` : '');
+const shotList = (h, r, i, k) => `<section class="list"><h2>${r.holes2 ? `Ball ${k + 1} on ${i + 1}` : `Shots on ${i + 1}`}</h2>${h.shots.map((s, n) =>
+  `<button data-a="edit" data-v="${esc(r.id)}|${k}|${i}|${n}" class="${s.mulligan ? 'void' : ''}"><b>${esc(s.club)}</b><span>${esc(shotLabel(s))}</span><i>Edit</i></button>`).join('')}${h.shots.some((s) => s.added) ? '' : `<button data-a="missed" data-v="${esc(r.id)}|${k}|${i}" class="addshot">Add a tee shot I forgot</button>`}</section>`;
 
 // ---------- clubs ----------
 function viewClubs() {
@@ -371,6 +372,7 @@ function viewSetup() {
     <h2>Course map</h2><p>All 18 greens are built in. If one looks off, stand mid-green and use Save a spot. You’ve saved ${S.spots.length} so far.</p>
     <h2>Backup</h2><p>Rounds live only on this phone. If the app’s data is cleared or you switch phones, a backup file is the only copy.${S.lastBackup ? ` Last backup ${esc(when(S.lastBackup))}.` : ''}</p>
     <button class="alt" data-a="backup">Save a backup file</button><label class="alt file">Restore from a backup<input type="file" id="restore" accept="application/json,.json"></label>
+    <h2>App version ${VERSION}</h2><button class="alt" data-a="update">Check for an update</button>
     <p class="hint">Wind is the forecast for the area from <a href="https://open-meteo.com/">Open-Meteo</a>, not a reading at the tee. To get it, your rough location goes to them, and nothing else leaves the phone. Course map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, open under ODbL; hazards aren’t checked on the ground. Ground heights from Natural Resources Canada lidar (Open Government Licence – Canada). “Plays like” and landing zones are rules of thumb. Scorecard from GolfPass, December 2026.</p></section>`;
 }
 
@@ -564,13 +566,13 @@ const A = {
   end() { const r = active(); r.endedAt = Date.now(); persist(r); S.activeId = null; persist('settings'); closeSheet(); tab = 'rounds'; openRound = r.id; draw(true); fillMissingWind(); },
   resume(v) { S.activeId = v; persist('settings'); tab = 'play'; goHole(active().hole); },
   round(v) { openRound = v; draw(true); }, back() { openRound = null; draw(true); },
-  goto(v) { const [id, k, i] = v.split('|'); const r = rounds.find((x) => x.id === id), h = balls(r)[k][i]; sheet(`<h2>Hole ${Number(i) + 1}: ${h.picked ? 'picked up' : L.holeScore(h)}</h2>${shotList(h, r, Number(i), Number(k)) || (h.picked ? '' : '<p>Only the score was entered.</p>')}${h.override == null && !h.picked ? `<p>${h.putts ?? 0} putts${h.firstPutt ? `, first from ${PUTTS[h.firstPutt].toLowerCase()}` : ''}</p>` : ''}<button class="alt" data-a="close">Close</button>`); },
+  goto(v) { const [id, k, i] = v.split('|'); const r = rounds.find((x) => x.id === id), h = balls(r)[k][i]; sheet(`<h2>Hole ${Number(i) + 1}: ${h.picked ? 'picked up' : L.holeScore(h)}</h2>${shotList(h, r, Number(i), Number(k)) }${h.shots.length || h.picked ? '' : '<p>Only the score was entered.</p>'}${h.override == null && !h.picked ? `<p>${h.putts ?? 0} putts${h.firstPutt ? `, first from ${PUTTS[h.firstPutt].toLowerCase()}` : ''}</p>` : ''}<button class="alt" data-a="close">Close</button>`); },
   'ask-delete'(v) { sheet(`<h2>Delete this round?</h2><p>Its shots also drop out of your club distances. This can’t be undone.</p><button class="go" data-a="delete" data-v="${esc(v)}">Delete round</button><button class="alt" data-a="close">Keep it</button>`); },
   async delete(v) { try { await store.deleteRound(v); } catch { return toast('Couldn’t delete it. Try again.', true); } rounds = rounds.filter((r) => r.id !== v); if (S.activeId === v) { S.activeId = null; persist('settings'); } openRound = null; closeSheet(); draw(true); },
   edit(v) { const [id, k, i, n] = v.split('|'), round = rounds.find((r) => r.id === id), hole = balls(round)[k][i]; editing = { round, hole, shot: hole.shots[n] }; sheet(editSheet()); },
   missed(v) {
-    const [id, , i] = v.split('|'), r = rounds.find((x) => x.id === id), marked = r.holes[i].teeMark;
-    sheet(`<h2>Tee shot you forgot on ${Number(i) + 1}</h2><p>${marked ? 'It starts from the tee spot you marked' : 'You didn’t mark this tee, so it starts from the usual spot and stays out of your club distances'}, and ends where you logged your next shot. It adds one to the score.</p><h3>Which club?</h3>
+    const [id, k, i] = v.split('|'), r = rounds.find((x) => x.id === id), marked = r.holes[i].teeMark, h = balls(r)[k][i], next = h.shots[0], done = h.done, scored = h.override != null;
+    sheet(`<h2>Tee shot you forgot on ${Number(i) + 1}</h2><p>${marked ? 'It starts from the tee spot you marked' : 'You didn’t mark this tee, so it starts from the usual spot and stays out of your club distances'}${next ? ', and ends where you logged your next shot' : done ? ', but there’s no next shot to measure it to' : ', and ends where you log your next shot'}. ${scored ? 'The score you typed in stays the same.' : 'It adds one to the score.'}</p><h3>Which club?</h3>
       ${chips('add-missed', Object.fromEntries(S.bag.map((c) => [`${v}|${c}`, c])), null, 'clubs')}<button class="alt" data-a="close">Cancel</button>`);
   },
   'add-missed'(v) {
@@ -594,6 +596,15 @@ const A = {
   },
   filter(v) { clubFilter = v; draw(); }, clubinfo(v) { sheet(clubSheet(v)); },
   bag(v) { S.bag = CLUBS.map((c) => c[0]).filter((c) => toggle(S.bag, v).includes(c)); persist('settings'); draw(); },
+  async update() {
+    toast('Checking…');
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      await reg.update();
+      if (!reg.installing && !reg.waiting) toast(`You have the newest version, ${VERSION}`);
+      else toast('Downloading an update. Keep the app open.');
+    } catch (e) { console.warn(e); toast('Couldn’t check. Try again with better signal.', true); }
+  },
   async backup() {
     const name = `golf-backup-${new Date().toLocaleDateString('en-CA')}.json`;
     const file = new File([JSON.stringify({ app: 'golf', v: 1, settings: S, rounds })], name, { type: 'application/json' });
