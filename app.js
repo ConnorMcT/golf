@@ -310,7 +310,7 @@ const shotLabel = (s) => {
   return [s.mulligan ? `didn’t like it${y ? `, ${yd(y)} yd` : ''}` : s.result !== 'ok' ? L.RESULTS[s.result].label : y ? `${yd(y)} yd` : unfound(s) ? '' : s.end || !s.start ? 'no distance' : 'waiting for next ball', STRIKES[s.strike], s.dir && s.dir !== 'straight' ? DIRS[s.dir].toLowerCase() : '', s.partial ? 'part swing' : '', s.punch ? 'punch out' : ''].filter(Boolean).join(', ');
 };
 const shotList = (h, r, i, k) => (h.shots.length ? `<section class="list"><h2>${r.holes2 ? `Ball ${k + 1} on ${i + 1}` : `Shots on ${i + 1}`}</h2>${h.shots.map((s, n) =>
-  `<button data-a="edit" data-v="${esc(r.id)}|${k}|${i}|${n}" class="${s.mulligan ? 'void' : ''}"><b>${esc(s.club)}</b><span>${esc(shotLabel(s))}</span><i>Edit</i></button>`).join('')}</section>` : '');
+  `<button data-a="edit" data-v="${esc(r.id)}|${k}|${i}|${n}" class="${s.mulligan ? 'void' : ''}"><b>${esc(s.club)}</b><span>${esc(shotLabel(s))}</span><i>Edit</i></button>`).join('')}${h.shots.some((s) => s.added) ? '' : `<button data-a="missed" data-v="${esc(r.id)}|${k}|${i}" class="addshot">Add a tee shot I forgot</button>`}</section>` : '');
 
 // ---------- clubs ----------
 function viewClubs() {
@@ -568,6 +568,24 @@ const A = {
   'ask-delete'(v) { sheet(`<h2>Delete this round?</h2><p>Its shots also drop out of your club distances. This can’t be undone.</p><button class="go" data-a="delete" data-v="${esc(v)}">Delete round</button><button class="alt" data-a="close">Keep it</button>`); },
   async delete(v) { try { await store.deleteRound(v); } catch { return toast('Couldn’t delete it. Try again.', true); } rounds = rounds.filter((r) => r.id !== v); if (S.activeId === v) { S.activeId = null; persist('settings'); } openRound = null; closeSheet(); draw(true); },
   edit(v) { const [id, k, i, n] = v.split('|'), round = rounds.find((r) => r.id === id), hole = balls(round)[k][i]; editing = { round, hole, shot: hole.shots[n] }; sheet(editSheet()); },
+  missed(v) {
+    const [id, , i] = v.split('|'), r = rounds.find((x) => x.id === id), marked = r.holes[i].teeMark;
+    sheet(`<h2>Tee shot you forgot on ${Number(i) + 1}</h2><p>${marked ? 'It starts from the tee spot you marked' : 'You didn’t mark this tee, so it starts from the usual spot and stays out of your club distances'}, and ends where you logged your next shot. It adds one to the score.</p><h3>Which club?</h3>
+      ${chips('add-missed', Object.fromEntries(S.bag.map((c) => [`${v}|${c}`, c])), null, 'clubs')}<button class="alt" data-a="close">Cancel</button>`);
+  },
+  'add-missed'(v) {
+    const [id, k, i, c] = v.split('|'), r = rounds.find((x) => x.id === id), hole = balls(r)[k][i], next = hole.shots[0], mark = r.holes[i].teeMark;
+    const tee = mark ?? usualTee(r, Number(i)), log = S.teeLog.find((x) => x.round === r.id && x.hole === Number(i) + 1);
+    // Without a mark the accuracy is set too poor for the distance to count.
+    const shot = { club: c, lie: 'tee', start: { lat: tee.lat, lng: tee.lng, acc: mark ? log?.acc ?? 5 : 30 }, end: next?.start ?? null, at: (next?.at ?? Date.now()) - 12e4, strike: null, dir: null, result: 'ok', partial: false, punch: false, mulligan: false, manual: null, wind: next?.wind ?? null, added: true };
+    // The next shot was only down as a tee shot because it was the first one logged.
+    const lie = next?.lie;
+    if (lie === 'tee') next.lie = null;
+    hole.shots.unshift(shot); persist(r); draw();
+    A.edit(`${id}|${k}|${i}|0`);
+    const y = L.shotYards(shot);
+    toast(`${clubName(c)} added${y ? `, ${yd(y)} yards` : ''}`, false, () => { hole.shots.splice(hole.shots.indexOf(shot), 1); if (next) next.lie = lie; persist(r); closeSheet(); draw(); });
+  },
   'e-club': (v) => editShot((s) => { s.club = v; }), 'e-strike': (v) => editShot((s) => { s.strike = s.strike === v ? null : v; }), 'e-dir': (v) => editShot((s) => { s.dir = s.dir === v ? null : v; }),
   'e-lie': (v) => editShot((s) => { s.lie = s.lie === v ? null : v; }), 'e-result': (v) => editShot((s) => setResult(s, v)), 'e-mulligan': () => editShot((s) => { s.mulligan = !s.mulligan; }), 'e-punch': () => editShot((s) => { s.punch = !s.punch; }), 'e-partial': () => editShot((s) => { s.partial = !s.partial; }),
   'e-delete'() {
