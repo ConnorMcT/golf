@@ -168,7 +168,7 @@ function viewStart() {
   return `<header class="hero"><h1>${esc(COURSE.name)}</h1>
     ${holeArt({ holes: [] }, 0)}
     <p class="wind">${esc(windText())}</p></header>
-  <section><h2>Tees</h2>${chips('tee', Object.fromEntries(Object.keys(COURSE.tees).map((t) => [t, `${t} ${COURSE.tees[t].reduce((a, b) => a + b).toLocaleString('en-CA')}`])), S.tee)}
+  <section><h2>Tees</h2>${teePicker('tee', S.tee)}
     <h2>What kind of round?</h2>${chips('set-purpose', PURPOSES, setup.purpose)}
     <h2>How many holes?</h2>${chips('set-length', LENGTHS, setup.length)}
     <h2>Playing with</h2>${palPicker(setup.pals, 'set-pal')}
@@ -176,6 +176,12 @@ function viewStart() {
     <p class="hint">The game is saved as a label for now. Scoring it comes later.</p>
     <div class="pair starts"><button class="go" data-a="start" data-v="front">Start front nine<small>Hole 1</small></button><button class="go" data-a="start" data-v="back">Start back nine<small>Hole 10</small></button></div></section>`;
 }
+const teePicker = (act, sel) => {
+  const label = (t) => `${t} ${COURSE.tees[t].reduce((a, b) => a + b).toLocaleString('en-CA')}`;
+  const pick = (names) => Object.fromEntries(names.map((t) => [t, label(t)]));
+  const usual = ['Blue', 'White'], rest = Object.keys(COURSE.tees).filter((t) => !usual.includes(t));
+  return `${chips(act, pick(usual), sel, 'two')}<details ${rest.includes(sel) ? 'open' : ''}><summary>Other tees</summary>${chips(act, pick(rest), sel)}</details>`;
+};
 const palPicker = (sel, act) => `${S.pals.length ? chips(act, Object.fromEntries(S.pals.map((p) => [p, p])), sel) : ''}
   <form class="add" data-f="pal" data-act="${act}"><input id="pal-name" name="name" maxlength="24" autocomplete="off" placeholder="${S.pals.length ? 'Someone else' : 'Leave empty if solo'}" aria-label="Name"><button>Add</button></form>`;
 
@@ -350,7 +356,7 @@ function editSheet() {
 }
 function menuSheet() {
   const r = active(), h = cur();
-  return `<h2>Round options</h2><h3>Kind of round</h3>${chips('r-purpose', PURPOSES, r.purpose)}<h3>Game</h3>${chips('r-game', GAMES, r.game)}
+  return `<h2>Round options</h2><h3>Tees</h3>${teePicker('r-tee', r.tee)}<h3>Kind of round</h3>${chips('r-purpose', PURPOSES, r.purpose)}<h3>Game</h3>${chips('r-game', GAMES, r.game)}
     <h3>Playing with</h3>${palPicker(r.pals, 'r-pal')}
     <h3>Just enter a score for hole ${r.hole + 1}</h3>${chips('override', Object.fromEntries([...Array(10)].map((_, k) => [k + 1, k + 1])), h.override, 'six')}
     <button class="go" data-a="end">End round and save</button><button class="link bad" data-a="ask-delete" data-v="${esc(r.id)}">Throw this round away</button><button class="alt" data-a="close">Close</button>`;
@@ -472,6 +478,7 @@ const A = {
   result: (v) => lastShot((s) => { setResult(s, s.result === v || (v === 'ob' && s.result === 'obdrop') ? 'ok' : v); }),
   mulligan: () => lastShot((s) => { if (s.mulligan) s.mulligan = false; else giveUp(s); }), partial: () => lastShot((s) => { s.partial = !s.partial; }),
   menu() { sheet(menuSheet()); }, close() { closeSheet(); draw(); },
+  'r-tee'(v) { active().tee = v; saveHole(); sheet(menuSheet()); },
   'r-purpose'(v) { active().purpose = v; saveHole(); sheet(menuSheet()); }, 'r-game'(v) { active().game = v; saveHole(); sheet(menuSheet()); },
   'r-pal'(v) { const r = active(); r.pals = toggle(r.pals, v); saveHole(); sheet(menuSheet()); },
   override(v) { const h = cur(); h.override = Number(v); h.done = true; closeSheet(); saveHole(); },
