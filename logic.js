@@ -168,9 +168,43 @@ export function hazardsAhead(me, hole, toGreen) {
   for (const h of hole.hazards) {
     const ps = h.shape.map((p) => project(me, line, pt(p)));
     const reach = Math.min(...ps.map((p) => p.d)), clear = Math.max(...ps.map((p) => p.d));
-    if (ps.every((p) => p.along < 5) || reach > toGreen + 30) continue;
+    // Mostly beside or behind you doesn't count as ahead.
+    const sum = (k) => ps.reduce((n, p) => n + p[k], 0);
+    if (sum('along') < 0.35 * sum('d') || reach > toGreen + 30) continue;
     const twin = list.find((x) => x.type === h.type && x.side === h.side && reach < x.clear + 10 && clear > x.reach - 10);
-    if (twin) { twin.reach = Math.min(twin.reach, reach); twin.clear = Math.max(twin.clear, clear); } else list.push({ type: h.type, side: h.side, reach, clear });
+    if (twin) { twin.reach = Math.min(twin.reach, reach); twin.clear = Math.max(twin.clear, clear); } else list.push({ type: h.type, side: h.side, reach, clear, at: h.shape });
   }
   return list.sort((a, b) => a.reach - b.reach);
+}
+
+/** Ground height in yards at a point, blended from the surrounding grid; null off the edge of the map. */
+export function groundAt(g, p) {
+  const i = ((g.n - p.lat) / (g.n - g.s)) * (g.rows.length - 1), j = ((p.lng - g.w) / (g.e - g.w)) * (g.rows[0].length - 1);
+  if (!(i >= 0 && j >= 0 && i < g.rows.length - 1 && j < g.rows[0].length - 1)) return null;
+  const a = Math.floor(i), b = Math.floor(j), f = i - a, h = j - b;
+  const half = g.rows[a][b] * (1 - f) * (1 - h) + g.rows[a + 1][b] * f * (1 - h) + g.rows[a][b + 1] * (1 - f) * h + g.rows[a + 1][b + 1] * f * h;
+  return (half / 2) * M_TO_YD;
+}
+/** Point `yards` away from p along a bearing. */
+export function travel(p, brg, yards) {
+  const m = yards / M_TO_YD, a = rad(brg);
+  return { lat: p.lat + (((m * Math.cos(a)) / R) * 180) / Math.PI, lng: p.lng + (((m * Math.sin(a)) / (R * Math.cos(rad(p.lat)))) * 180) / Math.PI };
+}
+/**
+ * What a shot plays like. Common rules of thumb, not physics: a yard per yard of climb,
+ * 1% per mph into the wind and half that with it. `head` is km/h, positive into you.
+ */
+export function playsLike(yards, rise = 0, head = 0) {
+  const mph = head / 1.609;
+  return (yards + (rise || 0)) * (1 + (mph > 0 ? 0.01 : 0.005) * mph);
+}
+/** Where a club that normally goes `stock` yards should finish, allowing for wind and slope. */
+export function landing(from, line, stock, wind, ground) {
+  const head = wind ? windOnLine(wind, line).head : 0, base = groundAt(ground, from);
+  let d = stock;
+  for (let k = 0; k < 12; k++) {
+    const g = groundAt(ground, travel(from, line, d));
+    d += (stock - playsLike(d, base == null || g == null ? 0 : g - base, head)) * 0.7;
+  }
+  return Math.max(0, d);
 }

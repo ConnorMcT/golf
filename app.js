@@ -1,5 +1,6 @@
 import { COURSE } from './course.js';
 import { MAP } from './map.js';
+import { GROUND } from './elevation.js';
 import * as store from './store.js';
 import * as L from './logic.js';
 import { gps, startGPS, stopGPS, mark, getFix, currentWind, backfillWind } from './device.js';
@@ -13,6 +14,8 @@ const CLUBS = [
   ['3i', '3 iron'], ['4i', '4 iron'], ['5i', '5 iron'], ['6i', '6 iron'], ['7i', '7 iron'], ['8i', '8 iron'], ['9i', '9 iron'],
   ['PW', 'Pitching wedge'], ['GW', 'Gap wedge'], ['SW', 'Sand wedge'], ['LW', 'Lob wedge'],
 ];
+// Ordinary amateur distances, used only until there are real or typed ones. Always labelled as such.
+const TYPICAL = { D: 220, '3W': 200, '5W': 187, '7W': 176, '3H': 184, '4H': 175, '5H': 166, '3i': 178, '4i': 170, '5i': 161, '6i': 151, '7i': 141, '8i': 130, '9i': 119, PW: 107, GW: 94, SW: 80, LW: 64 };
 const clubName = (id) => CLUBS.find((c) => c[0] === id)?.[1] ?? id;
 const LIES = { tee: 'Tee', fairway: 'Fairway', rough: 'Rough', sand: 'Sand', trees: 'Trees' };
 const STRIKES = { pure: 'Pure', ok: 'Okay', mis: 'Mishit' };
@@ -23,7 +26,7 @@ const LENGTHS = { 18: '18 holes', front: 'Front 9', back: 'Back 9' };
 const SPOTS = { pin: 'Pin today', middle: 'Middle of green', front: 'Front of green', back: 'Back of green', water: 'Water', bunker: 'Bunker', ob: 'OB line', trees: 'Trees', layup: 'Good layup spot' };
 const PUTTS = { tap: 'Under 3 ft', short: '3–10 ft', mid: '10–25 ft', long: '25 ft+' };
 
-let S = { tee: 'Blue', bag: ['D', '3W', '5W', '4H', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'], pals: [], greens: {}, spots: [], activeId: null, lastBackup: null };
+let S = { tee: 'Blue', bag: ['D', '3W', '5W', '4H', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'], pals: [], greens: {}, spots: [], typed: {}, activeId: null, lastBackup: null };
 let rounds = [];
 let tab = 'play';
 let openRound = null;
@@ -41,13 +44,13 @@ async function persist(what) {
   catch (e) { console.error(e); toast('That didn’t save. Your phone may be out of storage.', true); }
 }
 let toastTimer;
-function toast(msg, bad = false, undo = null) {
+function toast(msg, bad = false, undo = null, label = 'Undo') {
   const t = $('#toast');
   t.className = bad ? 'show bad' : 'show';
   t.textContent = msg;
   if (undo) {
     const b = document.createElement('button');
-    b.textContent = 'Undo';
+    b.textContent = label;
     b.onclick = () => { t.className = ''; undo(); };
     t.append(b);
   }
@@ -61,10 +64,19 @@ const chips = (act, options, value, extra = '') =>
 
 const allShots = (filter = 'all') =>
   rounds.filter((r) => filter === 'all' || r.purpose === filter).flatMap((r) => r.holes.flatMap((h, i) => h.shots.map((s) => ({ ...s, round: r, hole: i + 1 }))));
-const stocks = () => {
-  const by = Object.groupBy ? Object.groupBy(allShots(), (s) => s.club) : allShots().reduce((o, s) => ((o[s.club] ??= []).push(s), o), {});
-  return Object.fromEntries(S.bag.map((c) => [c, L.clubStats(by[c] || []).stock]));
-};
+/** How far each club goes, from the best source there is: measured good shots, then a typed number, then a typical one. */
+let known = {};
+function learnClubs() {
+  const all = allShots();
+  known = Object.fromEntries(S.bag.map((c) => {
+    const s = L.clubStats(all.filter((x) => x.club === c));
+    if (s.n >= L.MIN_PURE) return [c, { yards: s.stock, src: 'mine', depth: Math.max(8, (s.max - s.min) / 2) }];
+    const own = S.typed[c];
+    return [c, { yards: own || TYPICAL[c], src: own ? 'typed' : 'typical', depth: (own || TYPICAL[c]) * 0.07 }];
+  }));
+}
+/** Leaves out typical distances: a suggestion should rest on something you told us or did. */
+const stocks = () => Object.fromEntries(Object.entries(known).filter(([, k]) => k.src !== 'typical').map(([c, k]) => [c, k.yards]));
 
 function windText(line) {
   if (!wind) return navigator.onLine ? 'Checking wind…' : 'No signal, wind fills in later';
@@ -109,6 +121,46 @@ function holeArt(round, i) {
     ${balls}</svg>`;
 }
 
+/** The rest of the hole from above, green at the top: yards on the trouble, and where the club should finish. */
+function caddy(r, x) {
+  const m = MAP[r.hole], W = 390, H = 270, from = x.from, up = L.bearing(from, x.aim);
+  const spots = S.spots.filter((s) => s.hole === r.hole + 1 && ['water', 'bunker', 'ob', 'trees', 'layup'].includes(s.kind)).map((s) => ({ s, q: L.project(from, up, s) })).filter(({ q }) => q.along > 5);
+  const see = [from, x.aim, x.via, ...m.green.map(ll), ...x.hazards.flatMap((h) => h.at.map(ll)), ...(x.zone ? [x.zone.at] : [])].map((p) => L.project(from, up, p));
+  const top = Math.max(60, ...see.map((q) => q.along)), l = Math.min(-20, ...see.map((q) => q.right)), rt = Math.max(20, ...see.map((q) => q.right));
+  const k = Math.min((H - 56) / top, (W - 90) / (rt - l)), cx = W / 2 - ((l + rt) / 2) * k, y0 = H - 24;
+  const at = (p) => { const q = L.project(from, up, p); return [cx + q.right * k, y0 - q.along * k]; };
+  const xy = (p) => at(p).map((n) => n.toFixed(1)).join(' ');
+  const path = (ps) => ps.map((p) => xy(ll(p))).join('L');
+  const used = [];
+  const label = (px, py, text, side, cls = '') => {
+    const w = text.length * 7.5, right = side !== 'left';
+    const lx = Math.min(W - w - 4, Math.max(4, right ? px + 8 : px - 8 - w));
+    let ly = Math.min(H - 6, Math.max(14, py + 5));
+    while (used.some((u) => Math.abs(u[1] - ly) < 15 && lx < u[0] + u[2] && u[0] < lx + w)) ly += 15;
+    if (ly > H - 4) return '';
+    used.push([lx, ly, w]);
+    return `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" class="${cls}">${esc(text)}</text>`;
+  };
+  let zone = '';
+  if (x.zone) {
+    const [zx, zy] = at(x.zone.at), turn = L.bearing(from, x.via) - up;
+    zone = `<ellipse cx="${zx.toFixed(1)}" cy="${zy.toFixed(1)}" rx="${Math.max(9, x.zone.yards * 0.08 * k).toFixed(1)}" ry="${Math.max(7, x.zone.depth * k).toFixed(1)}" transform="rotate(${turn.toFixed(1)} ${zx.toFixed(1)} ${zy.toFixed(1)})" class="zone"/>${label(zx + Math.max(9, x.zone.yards * 0.08 * k) - 4, zy, `${x.zone.club} ${yd(x.zone.yards)}`, 'right', 'big')}`;
+  }
+  const [px, py] = at(x.aim);
+  const marks = x.hazards.map((h) => {
+    const ps = h.at.map((p) => at(ll(p))), side = h.side === 'left' ? 'left' : 'right';
+    const ex = side === 'left' ? Math.min(...ps.map((p) => p[0])) : Math.max(...ps.map((p) => p[0]));
+    return label(ex, ps.reduce((n, p) => n + p[1], 0) / ps.length, `${yd(h.reach)}–${yd(h.clear)}`, side);
+  }).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" class="art" role="img" aria-label="Overhead view of the rest of the hole">
+    <path class="fw" d="M${path(m.line)}" style="stroke-width:${Math.min(60, 36 * k).toFixed(1)}"/>
+    ${m.hazards.map((h) => `<path class="${h.type}" d="M${path(h.shape)}Z"/>`).join('')}
+    <path class="grn" d="M${path(m.green)}Z"/><path class="pin" d="M${px} ${py}v-22"/><path class="flag" d="M${px} ${py - 22}l14 4-14 5z"/>
+    <path class="fly" d="M${xy(from)}L${xy(x.via)}L${xy(x.aim)}"/>
+    ${zone}${spots.map(({ s, q }) => { const [sx, sy] = at(s); return `<circle cx="${sx}" cy="${sy}" r="4" class="spot"/>${label(sx, sy, `${s.kind === 'ob' ? 'OB' : s.kind} ${yd(q.d)}`, q.right < 0 ? 'left' : 'right')}`; }).join('')}
+    ${marks}<circle cx="${cx}" cy="${y0}" r="10" class="halo"/><circle cx="${cx}" cy="${y0}" r="5" class="me"/></svg>`;
+}
+
 // ---------- play ----------
 function viewStart() {
   return `<header class="hero"><h1>${esc(COURSE.name)}</h1>
@@ -133,15 +185,33 @@ function reading() {
   const toAim = me ? L.yardsBetween(me, aim) : null;
   // Standing at home looking at the app shouldn't read as a 6,000 yard approach.
   const near = toAim != null && toAim < 700;
-  let big, small, edges = '', hazards = [];
+  // Before you reach the hole, everything is worked out from the blue tee on the map.
+  const from = near ? me : ll(hole.tee), toGo = L.yardsBetween(from, aim), line = L.bearing(from, aim);
+  const bend = hole.line.length > 2 ? ll(hole.line[1]) : null;
+  const via = bend && L.yardsBetween(from, bend) > 60 && L.yardsBetween(bend, ll(hole.middle)) < toGo - 30 ? bend : aim;
+  let big, small, edges = '';
   if (near) {
     const e = L.greenEdges(me, hole);
     [big, small] = [yd(toAim), h.pin ? 'yards to the pin you saved' : 'yards to the middle'];
     if (e.front > 5) edges = `Front ${yd(e.front)} · Back ${yd(e.back)}`;
-    hazards = L.hazardsAhead(me, hole, toAim).slice(0, 5);
   } else [big, small] = [tees(r)[r.hole], 'yards on the card'];
+  const hazards = L.hazardsAhead(from, hole, toGo).slice(0, 5);
+  const a = L.groundAt(GROUND, from), b = L.groundAt(GROUND, aim), rise = a == null || b == null ? null : b - a;
+  const head = wind ? L.windOnLine(wind, line).head : 0, like = L.playsLike(toGo, rise ?? 0, head);
+  const why = [rise == null ? 'slope unknown here' : Math.abs(rise) >= 1 ? `${yd(Math.abs(rise))} yd ${rise > 0 ? 'uphill' : 'downhill'}` : '', wind ? (Math.abs(head) >= 4 ? (head > 0 ? 'into the wind' : 'wind helping') : '') : 'no wind yet'].filter(Boolean).join(', ');
+  const plays = toGo > 20 ? `Plays like ${yd(like)}${why ? ` (${why})` : ''}` : '';
+  // The club in hand is the one just logged, until you walk away from that spot.
+  const ready = last && last.start && !last.end && !last.mulligan && last.result === 'ok' && (!me || L.yardsBetween(last.start, me) < 15);
+  const sug = near && toGo > 30 ? L.suggestClub(stocks(), like) : null, inHand = ready ? last.club : sug;
+  let zone = null, zoneText = 'Pick a club to see where it should land. You can switch before you hit.';
+  const club = inHand && (known[inHand] || (TYPICAL[inHand] && { yards: TYPICAL[inHand], src: 'typical', depth: TYPICAL[inHand] * 0.07 }));
+  if (club) {
+    const dir = L.bearing(from, via), yards = L.landing(from, dir, club.yards, wind, GROUND), spot = L.travel(from, dir, yards);
+    zone = { club: inHand, yards, depth: club.depth, at: spot };
+    zoneText = `${clubName(inHand)} should finish about ${yd(yards)}, leaving ${yd(L.yardsBetween(spot, aim))}. ${{ mine: 'From your good shots', typed: 'From the distance you typed in', typical: 'Based on a typical golfer, not you yet' }[club.src]}.`;
+  }
   const sig = gps.state === 'denied' ? 'Location is off for this app' : gps.state === 'none' ? 'This phone has no GPS' : me ? `GPS within ${Math.round(me.acc * L.M_TO_YD)} yd` : 'Finding you…';
-  return { big, small, edges, hazards, flown: flown != null && flown > 5 ? `${yd(flown)} from your last shot` : '', line: near ? L.bearing(me, aim) : null, sig, toGreen: near ? toAim : null, poor: !me || me.acc > L.MAX_ACC_M };
+  return { big, small, edges, hazards, flown: flown != null && flown > 5 ? `${yd(flown)} from your last shot` : '', from, aim, via, plays, zone, zoneText, sug, like, line, sig, poor: !me || me.acc > L.MAX_ACC_M };
 }
 const hazardRows = (x) => x.hazards.map((z) => `<div><dt>${z.type === 'water' ? 'Water' : 'Bunker'} ${z.side}</dt><dd>${yd(z.reach)} to reach, ${yd(z.clear)} to clear</dd></div>`).join('');
 
@@ -151,20 +221,21 @@ function viewPlay() {
   const i = r.hole, h = r.holes[i], par = COURSE.par[i], x = reading();
   const st = L.roundStats(r, COURSE.par);
   const last = h.shots.at(-1);
-  const sug = x.toGreen && x.toGreen > 30 ? L.suggestClub(stocks(), x.toGreen) : null;
+  const sug = x.sug, map = h.done || h.onGreen ? holeArt(r, i) : caddy(r, x);
   return `<header class="hero">
     <div class="holebar"><button data-a="hole" data-v="-1" aria-label="Previous hole">‹</button>
       <h1>Hole ${i + 1}<small>Par ${par} · ${tees(r)[i]} yd on the card</small></h1>
       <button data-a="hole" data-v="1" aria-label="Next hole">›</button></div>
-    ${holeArt(r, i)}
+    ${map}
     <div class="read"><strong id="big">${x.big}</strong><span><span id="small">${esc(x.small)}</span><br><span id="edges">${esc(x.edges)}</span></span></div>
-    <p id="flown">${esc(x.flown)}</p>
+    <p id="plays">${esc(x.plays)}</p><p id="flown">${esc(x.flown)}</p>
     <p class="wind"><span id="wind">${esc(windText(x.line))}</span><span id="sig" class="${x.poor ? 'poor' : ''}">${esc(x.sig)}</span></p>
   </header>
   <div class="tally"><span>Round <b>${st.holes ? L.fmtToPar(st.toPar) : 'E'}</b></span><span>This hole <b>${L.holeScore(h)}</b></span><button data-a="menu">Round options</button></div>
   ${h.done ? viewDone(r, i) : h.onGreen ? viewGreen(h) : `<section>
-    <h2>${last ? 'At your next ball? Pick the club' : 'Pick a club to log your first shot'}${sug ? `<small>${esc(clubName(sug))} fits ${yd(x.toGreen)}</small>` : ''}</h2>
+    <h2>${last ? 'At your next ball? Pick the club' : 'Pick a club to log your first shot'}${sug ? `<small>${esc(clubName(sug))} fits ${yd(x.like)}</small>` : ''}</h2>
     <div class="chips clubs">${S.bag.map((c) => `<button data-a="hit" data-v="${esc(c)}" class="${c === sug ? 'sug' : ''}">${esc(c)}</button>`).join('')}</div>
+    <p class="hint" id="zone">${esc(x.zoneText)}</p>
     ${last ? '' : '<p class="hint">Tapping a club saves where you’re standing. Tap one at each ball and the distances fill in.</p>'}
     ${h.shots.some(unfound) ? '<button class="alt" data-a="found">I’m at the one I didn’t like</button>' : ''}
     <div class="pair"><button class="alt" data-a="green" ${last ? '' : 'disabled'}>Ball’s on the green</button><button class="alt" data-a="spots">Save a spot</button></div>
@@ -254,10 +325,12 @@ function viewRound(r) {
 function viewSetup() {
   return `<header class="hero flat"><h1>Setup</h1></header><section>
     <h2>In your bag</h2>${chips('bag', Object.fromEntries(CLUBS), S.bag)}
+    <h2>What you think you hit them</h2><p>Rough yards for a good full swing. Used for landing zones until you’ve logged ${L.MIN_PURE} good ones with that club.</p>
+    <div class="typed">${S.bag.map((c) => `<label>${esc(c)}<input id="typed-${esc(c)}" data-typed="${esc(c)}" type="number" inputmode="numeric" min="1" max="400" value="${S.typed[c] || ''}" placeholder="${TYPICAL[c]}"></label>`).join('')}</div>
     <h2>Course map</h2><p>All 18 greens are built in. If one looks off, stand mid-green and use Save a spot. You’ve saved ${S.spots.length} so far.</p>
     <h2>Backup</h2><p>Rounds live only on this phone. If the app’s data is cleared or you switch phones, a backup file is the only copy.${S.lastBackup ? ` Last backup ${esc(when(S.lastBackup))}.` : ''}</p>
     <button class="alt" data-a="backup">Save a backup file</button><label class="alt file">Restore from a backup<input type="file" id="restore" accept="application/json,.json"></label>
-    <p class="hint">Wind is the forecast for the area from <a href="https://open-meteo.com/">Open-Meteo</a>, not a reading at the tee. To get it, your rough location goes to them, and nothing else leaves the phone. Course map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, open under ODbL; hazards aren’t checked on the ground. Scorecard from GolfPass, December 2026.</p></section>`;
+    <p class="hint">Wind is the forecast for the area from <a href="https://open-meteo.com/">Open-Meteo</a>, not a reading at the tee. To get it, your rough location goes to them, and nothing else leaves the phone. Course map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, open under ODbL; hazards aren’t checked on the ground. Ground heights from Natural Resources Canada lidar (Open Government Licence – Canada). “Plays like” and landing zones are rules of thumb. Scorecard from GolfPass, December 2026.</p></section>`;
 }
 
 // ---------- sheets ----------
@@ -284,6 +357,7 @@ function menuSheet() {
 // ---------- drawing ----------
 const TABS = { play: 'Play', clubs: 'Clubs', rounds: 'Rounds', setup: 'Setup' };
 function draw(top = false) {
+  learnClubs();
   $('#view').innerHTML = { play: viewPlay, clubs: viewClubs, rounds: viewRounds, setup: viewSetup }[tab]();
   $('#tabs').innerHTML = Object.entries(TABS).map(([k, t]) => `<button data-a="tab" data-v="${k}" ${k === tab ? 'aria-current="page"' : ''}>${t}</button>`).join('');
   if (top) scrollTo(0, 0);
@@ -293,8 +367,9 @@ function draw(top = false) {
 function onFix() {
   if (tab !== 'play' || !active() || !$('#big')) return;
   const x = reading();
-  $('#big').textContent = x.big; $('#small').textContent = x.small; $('#edges').textContent = x.edges; $('#flown').textContent = x.flown; if ($('#hazards')) $('#hazards').innerHTML = hazardRows(x); $('#sig').textContent = x.sig; $('#sig').className = x.poor ? 'poor' : ''; $('#wind').textContent = windText(x.line);
-  $('.art').outerHTML = holeArt(active(), active().hole);
+  $('#big').textContent = x.big; $('#small').textContent = x.small; $('#edges').textContent = x.edges; $('#flown').textContent = x.flown; $('#plays').textContent = x.plays; if ($('#zone')) $('#zone').textContent = x.zoneText; if ($('#hazards')) $('#hazards').innerHTML = hazardRows(x); $('#sig').textContent = x.sig; $('#sig').className = x.poor ? 'poor' : ''; $('#wind').textContent = windText(x.line);
+  const h = cur();
+  $('.art').outerHTML = h.done || h.onGreen ? holeArt(active(), active().hole) : caddy(active(), x);
 }
 async function refreshWind() {
   if (wind && Date.now() - wind.at < 20 * 6e4) return;
@@ -314,6 +389,19 @@ function goHole(i) {
   persist(r); draw(true);
 }
 function lastShot(fn) { const s = cur()?.shots.at(-1); if (s) { fn(s); saveHole(); } }
+function logShot(v, pos) {
+  const h = cur(), prev = h.shots.at(-1), before = prev && structuredClone(prev);
+  // Two balls from the same tee: the first is the one that was given up on.
+  const again = prev && h.shots.filter((s) => !s.mulligan).length === 1 && !prev.mulligan && prev.result === 'ok' && !prev.end && pos && prev.start && L.yardsBetween(prev.start, pos) < 10;
+  if (again) giveUp(prev);
+  const replay = prev && (prev.mulligan || L.RESULTS[prev.result].replay);
+  L.closeLastShot(h, pos);
+  h.shots.push({ club: v, lie: replay ? prev.lie : prev ? null : 'tee', start: pos || (replay ? prev.start : null), end: null, at: Date.now(), strike: null, dir: null, result: 'ok', partial: false, mulligan: false, manual: null, wind });
+  const y = prev && !prev.mulligan && L.shotYards(prev);
+  toast(!pos ? `${clubName(v)} logged, but with no GPS position` : again ? 'Second ball. The first is saved as one you didn’t like' : y ? `${clubName(prev.club)} went ${yd(y)}. ${clubName(v)} logged` : `${clubName(v)} logged`, !pos,
+    () => { h.shots.pop(); if (prev) Object.assign(prev, before); saveHole(); });
+  refreshWind(); saveHole();
+}
 const giveUp = (s) => { s.mulligan = true; s.strike ??= 'mis'; s.end = null; };
 /** Runs fn with a good position, waiting for one if the phone was just unlocked. Ignores taps until it's done. */
 let busy = false;
@@ -341,17 +429,12 @@ const A = {
   hole(v) { const r = active(); let i = r.hole; do i = (i + Number(v) + 18) % 18; while (!inRound(r, i)); goHole(i); },
   lie: (v) => lastShot((s) => { s.lie = s.lie === v ? null : v; }),
   hit: (v) => withFix((pos) => {
-    const h = cur(), prev = h.shots.at(-1), before = prev && structuredClone(prev);
-    // Two balls from the same tee: the first is the one that was given up on.
-    const again = prev && h.shots.filter((s) => !s.mulligan).length === 1 && !prev.mulligan && prev.result === 'ok' && !prev.end && pos && prev.start && L.yardsBetween(prev.start, pos) < 10;
-    if (again) giveUp(prev);
-    const replay = prev && (prev.mulligan || L.RESULTS[prev.result].replay);
-    L.closeLastShot(h, pos);
-    h.shots.push({ club: v, lie: replay ? prev.lie : prev ? null : 'tee', start: pos || (replay ? prev.start : null), end: null, at: Date.now(), strike: null, dir: null, result: 'ok', partial: false, mulligan: false, manual: null, wind });
-    const y = prev && !prev.mulligan && L.shotYards(prev);
-    toast(!pos ? `${clubName(v)} logged, but with no GPS position` : again ? 'Second ball. The first is saved as one you didn’t like' : y ? `${clubName(prev.club)} went ${yd(y)}. ${clubName(v)} logged` : `${clubName(v)} logged`, !pos,
-      () => { h.shots.pop(); if (prev) Object.assign(prev, before); saveHole(); });
-    refreshWind(); saveHole();
+    const prev = cur().shots.at(-1);
+    // Another club from the same spot, before saying how the last one went, means a change of mind rather than a shot.
+    const swap = prev && prev.club !== v && !prev.mulligan && prev.result === 'ok' && !prev.end && !prev.strike && !prev.dir && pos && prev.start && L.yardsBetween(prev.start, pos) < 10;
+    if (!swap) return logShot(v, pos);
+    const was = prev.club; prev.club = v; prev.at = Date.now(); saveHole();
+    toast(`Switched to ${clubName(v).toLowerCase()}`, false, () => { prev.club = was; logShot(v, pos); }, 'No, it’s a new shot');
   }),
   found: () => withFix((pos) => {
     if (!pos) return toast('No GPS position yet. Try again in a moment.', true);
@@ -429,6 +512,7 @@ document.addEventListener('submit', (e) => {
   if (sel.includes(name)) draw(); else A[act](name);
 });
 document.addEventListener('change', async (e) => {
+  if (e.target.dataset.typed) { const n = Math.round(Number(e.target.value)); if (n > 0 && n <= 400) S.typed[e.target.dataset.typed] = n; else delete S.typed[e.target.dataset.typed]; persist('settings'); learnClubs(); }
   if (e.target.id === 'manual') { const n = Math.round(Number(e.target.value)); editing.shot.manual = n > 0 && n <= 450 ? n : null; persist(editing.round); draw(); }
   if (e.target.id === 'restore' && e.target.files[0]) {
     try {

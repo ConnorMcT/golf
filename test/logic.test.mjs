@@ -76,3 +76,17 @@ test('the course map matches the card and reads left and right properly', async 
   assert.ok(hz.some((h) => h.type === 'water' && h.side === 'right'));
   assert.ok(hz.every((h) => h.clear >= h.reach));
 });
+test('slope and wind move the landing spot the right way', async () => {
+  const { GROUND } = await import('../elevation.js');
+  const { MAP } = await import('../map.js');
+  const p = ([lat, lng]) => ({ lat, lng });
+  const tee = p(MAP[12].tee), green = p(MAP[12].middle), line = L.bearing(tee, green);
+  const drop = L.groundAt(GROUND, green) - L.groundAt(GROUND, tee); // the 13th falls about 12 yards
+  assert.ok(drop < -10 && drop > -15, String(drop));
+  assert.equal(L.groundAt(GROUND, { lat: 49, lng: -123 }), null);
+  const flat = L.landing(tee, line, 160, null, GROUND);
+  assert.ok(flat > 165 && flat < 180, String(flat));
+  assert.ok(L.landing(tee, line, 160, { speed: 25, dir: line }, GROUND) < flat - 10);
+  assert.ok(L.landing(tee, line, 160, { speed: 25, dir: line + 180 }, GROUND) > flat + 5);
+  assert.ok(Math.abs(L.yardsBetween(tee, L.travel(tee, line, 150)) - 150) < 0.5);
+});
