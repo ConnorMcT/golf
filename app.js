@@ -1,8 +1,8 @@
-import { PREVIEW } from './config.js';
 import { COURSE } from './course.js';
+import { MAP } from './map.js';
 import * as store from './store.js';
 import * as L from './logic.js';
-import { gps, startGPS, stopGPS, mark, getFix, currentWind, backfillWind, findGreens } from './device.js';
+import { gps, startGPS, stopGPS, mark, getFix, currentWind, backfillWind } from './device.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -76,46 +76,43 @@ function windText(line) {
   return `${base} · ${[along, side].filter(Boolean).join(', ') || 'little effect'}`;
 }
 
-/** The hole drawn tee (left) to green (right), with this hole's balls placed by GPS. A sketch, not a course map. */
+const ll = ([lat, lng]) => ({ lat, lng });
+/** Where the hole is played to: today's pin, a middle you saved yourself, or the mapped middle. */
+const target = (r) => { const own = S.greens[r.hole + 1]; return r.holes[r.hole].pin || (own?.from === 'me' ? own : ll(MAP[r.hole].middle)); };
+
+/** The hole from above, turned so the tee is on the left, with your balls on it. */
 function holeArt(round, i) {
-  const h = round.holes[i];
-  const len = tees(round)[i];
-  const W = 390, H = 150, x0 = 34, x1 = 336, mid = 92;
-  const tee = h.shots.find((s) => s.start)?.start;
-  const last = [...h.shots].reverse().find((s) => s.end)?.end;
-  const target = S.greens[i + 1] || last || gps.pos;
-  const line = tee && target ? L.bearing(tee, target) : 0;
-  const k = (x1 - x0) / len;
-  const at = (p) => {
-    const d = L.yardsBetween(tee, p), a = ((L.bearing(tee, p) - line) * Math.PI) / 180;
-    return [Math.min(W - 10, Math.max(8, x0 + d * Math.cos(a) * k)), Math.min(H - 10, Math.max(24, mid + d * Math.sin(a) * k))];
-  };
-  let shots = '';
-  if (tee) for (const s of h.shots) {
+  const m = MAP[i], shots = round.holes[i]?.shots ?? [];
+  const W = 390, H = 150, x0 = 28, x1 = 344, mid = 78;
+  const tee = ll(m.tee), line = L.bearing(tee, ll(m.middle)), k = (x1 - x0) / L.yardsBetween(tee, ll(m.middle));
+  const at = (p) => { const q = L.project(tee, line, p); return [x0 + q.along * k, mid + q.right * k]; };
+  const inside = ([x, y]) => [Math.min(W - 8, Math.max(8, x)), Math.min(H - 8, Math.max(8, y))];
+  const path = (ps) => ps.map((p) => at(ll(p)).map((n) => n.toFixed(1)).join(' ')).join('L');
+  let balls = '';
+  for (const s of shots) {
     if (!s.start) continue;
-    const [ax, ay] = at(s.start);
+    const [ax, ay] = inside(at(s.start));
     if (s.end) {
-      const [bx, by] = at(s.end);
-      shots += `<path d="M${ax} ${ay}Q${(ax + bx) / 2} ${Math.min(ay, by) - 34} ${bx} ${by}" class="fly"/>`;
-      shots += `<circle cx="${bx}" cy="${by}" r="4.5" class="ball"/>`;
+      const [bx, by] = inside(at(s.end));
+      balls += `<path d="M${ax} ${ay}Q${(ax + bx) / 2} ${Math.min(ay, by) - 24} ${bx} ${by}" class="fly"/><circle cx="${bx}" cy="${by}" r="4.5" class="ball"/>`;
     }
-    shots += `<circle cx="${ax}" cy="${ay}" r="4.5" class="ball"/>`;
+    balls += `<circle cx="${ax}" cy="${ay}" r="4.5" class="ball"/>`;
   }
-  const me = PREVIEW ? gps.sim : gps.pos;
-  if (tee && me) { const [x, y] = at(me); shots += `<circle cx="${x}" cy="${y}" r="10" class="halo"/><circle cx="${x}" cy="${y}" r="5" class="me"/>`; }
-  return `<svg viewBox="0 0 ${W} ${H}" class="art" role="img" aria-label="Sketch of the hole with your shots">
-    <path class="fw" d="M58 ${mid + 14}C120 ${mid + 30} 210 ${mid + 34} 330 ${mid + 22}C352 ${mid + 6} 350 ${mid - 16} 326 ${mid - 22}C220 ${mid - 30} 130 ${mid - 28} 58 ${mid - 12}C46 ${mid - 6} 46 ${mid + 8} 58 ${mid + 14}Z"/>
-    <rect class="box" x="20" y="${mid - 9}" width="26" height="18" rx="4"/>
-    <path class="sand" d="M288 ${mid - 32}c12-9 28-5 30 3s-10 10-18 9-19-5-12-12zM298 ${mid + 36}c9-7 25-6 27 2s-11 10-19 8-15-5-8-10z"/>
-    <ellipse class="grn" cx="${x1}" cy="${mid}" rx="33" ry="24"/>
-    <ellipse class="cup" cx="${x1}" cy="${mid + 2}" rx="4" ry="2"/><path class="pin" d="M${x1} ${mid + 2}V${mid - 48}"/><path class="flag" d="M${x1} ${mid - 48}l25 8-25 9z"/>
-    ${shots}</svg>`;
+  // Only on this hole: from the car park you would be a dot stuck to the edge.
+  if (gps.pos && L.yardsBetween(gps.pos, ll(m.middle)) < 700) { const [x, y] = inside(at(gps.pos)); balls += `<circle cx="${x}" cy="${y}" r="10" class="halo"/><circle cx="${x}" cy="${y}" r="5" class="me"/>`; }
+  const [px, py] = at(round.holes[i]?.pin ?? ll(m.middle));
+  return `<svg viewBox="0 0 ${W} ${H}" class="art" role="img" aria-label="Map of the hole with your shots">
+    <path class="fw" d="M${path(m.line)}" style="stroke-width:${Math.min(36, 38 * k).toFixed(1)}"/>
+    ${m.hazards.map((h) => `<path class="${h.type}" d="M${path(h.shape)}Z"/>`).join('')}
+    <path class="grn" d="M${path(m.green)}Z"/>
+    <path class="pin" d="M${px} ${py}v-30"/><path class="flag" d="M${px} ${py - 30}l16 5-16 6z"/>
+    ${balls}</svg>`;
 }
 
 // ---------- play ----------
 function viewStart() {
   return `<header class="hero"><h1>${esc(COURSE.name)}</h1>
-    ${holeArt({ holes: [{ shots: [] }], tee: S.tee }, 0)}
+    ${holeArt({ holes: [] }, 0)}
     <p class="wind">${esc(windText())}</p></header>
   <section><h2>Tees</h2>${chips('tee', Object.fromEntries(Object.keys(COURSE.tees).map((t) => [t, `${t} ${COURSE.tees[t].reduce((a, b) => a + b).toLocaleString('en-CA')}`])), S.tee)}
     <h2>What kind of round?</h2>${chips('set-purpose', PURPOSES, setup.purpose)}
@@ -131,20 +128,22 @@ const palPicker = (sel, act) => `${S.pals.length ? chips(act, Object.fromEntries
 function reading() {
   const r = active(), h = cur();
   const me = mark() || (gps.pos && Date.now() - gps.pos.at < 15000 ? gps.pos : null);
-  const green = h.pin || S.greens[r.hole + 1];
-  const last = h.shots.at(-1);
+  const last = h.shots.at(-1), hole = MAP[r.hole], aim = target(r);
   const flown = me && last?.start && !last.end && last.result === 'ok' && !last.mulligan ? L.yardsBetween(last.start, me) : null;
-  const toGreen = me && green ? L.yardsBetween(me, green) : null;
+  const toAim = me ? L.yardsBetween(me, aim) : null;
   // Standing at home looking at the app shouldn't read as a 6,000 yard approach.
-  const near = toGreen != null && toGreen < 1200;
-  const line = near ? L.bearing(me, green) : null;
-  let big, small;
-  if (near && (!flown || flown < 15)) [big, small] = [yd(toGreen), green.from === 'ball' ? 'yards to the green, roughly' : 'yards to the middle of the green'];
-  else if (flown != null) [big, small] = [yd(flown), `yards from your last shot${near ? ` · ${yd(toGreen)} to the green` : ''}`];
-  else [big, small] = [tees(r)[r.hole], 'yards on the card'];
-  const sig = gps.state === 'denied' ? 'Location is off for this app' : gps.state === 'none' ? 'This phone has no GPS' : PREVIEW ? 'Simulated GPS' : me ? `GPS within ${Math.round(me.acc * L.M_TO_YD)} yd` : 'Finding you…';
-  return { big, small, line, sig, toGreen: near ? toGreen : null, poor: !PREVIEW && (!me || me.acc > L.MAX_ACC_M) };
+  const near = toAim != null && toAim < 700;
+  let big, small, edges = '', hazards = [];
+  if (near) {
+    const e = L.greenEdges(me, hole);
+    [big, small] = [yd(toAim), h.pin ? 'yards to the pin you saved' : 'yards to the middle'];
+    if (e.front > 5) edges = `Front ${yd(e.front)} · Back ${yd(e.back)}`;
+    hazards = L.hazardsAhead(me, hole, toAim).slice(0, 5);
+  } else [big, small] = [tees(r)[r.hole], 'yards on the card'];
+  const sig = gps.state === 'denied' ? 'Location is off for this app' : gps.state === 'none' ? 'This phone has no GPS' : me ? `GPS within ${Math.round(me.acc * L.M_TO_YD)} yd` : 'Finding you…';
+  return { big, small, edges, hazards, flown: flown != null && flown > 5 ? `${yd(flown)} from your last shot` : '', line: near ? L.bearing(me, aim) : null, sig, toGreen: near ? toAim : null, poor: !me || me.acc > L.MAX_ACC_M };
 }
+const hazardRows = (x) => x.hazards.map((z) => `<div><dt>${z.type === 'water' ? 'Water' : 'Bunker'} ${z.side}</dt><dd>${yd(z.reach)} to reach, ${yd(z.clear)} to clear</dd></div>`).join('');
 
 function viewPlay() {
   const r = active();
@@ -158,11 +157,11 @@ function viewPlay() {
       <h1>Hole ${i + 1}<small>Par ${par} · ${tees(r)[i]} yd on the card</small></h1>
       <button data-a="hole" data-v="1" aria-label="Next hole">›</button></div>
     ${holeArt(r, i)}
-    <div class="read"><strong id="big">${x.big}</strong><span id="small">${esc(x.small)}</span></div>
+    <div class="read"><strong id="big">${x.big}</strong><span><span id="small">${esc(x.small)}</span><br><span id="edges">${esc(x.edges)}</span></span></div>
+    <p id="flown">${esc(x.flown)}</p>
     <p class="wind"><span id="wind">${esc(windText(x.line))}</span><span id="sig" class="${x.poor ? 'poor' : ''}">${esc(x.sig)}</span></p>
   </header>
   <div class="tally"><span>Round <b>${st.holes ? L.fmtToPar(st.toPar) : 'E'}</b></span><span>This hole <b>${L.holeScore(h)}</b></span><button data-a="menu">Round options</button></div>
-  ${PREVIEW ? `<p class="sim">Preview with made-up GPS and rounds. <button data-a="sim-walk">Walk to my ball</button></p>` : ''}
   ${h.done ? viewDone(r, i) : h.onGreen ? viewGreen(h) : `<section>
     <h2>${last ? 'At your next ball? Pick the club' : 'Pick a club to log your first shot'}${sug ? `<small>${esc(clubName(sug))} fits ${yd(x.toGreen)}</small>` : ''}</h2>
     <div class="chips clubs">${S.bag.map((c) => `<button data-a="hit" data-v="${esc(c)}" class="${c === sug ? 'sug' : ''}">${esc(c)}</button>`).join('')}</div>
@@ -171,6 +170,7 @@ function viewPlay() {
     <div class="pair"><button class="alt" data-a="green" ${last ? '' : 'disabled'}>Ball’s on the green</button><button class="alt" data-a="spots">Save a spot</button></div>
     ${last ? viewLast(last, h.shots.length) : ''}
   </section>`}
+  ${h.done || h.onGreen ? '' : `<section><h2>Trouble ahead</h2><dl id="hazards">${hazardRows(x)}</dl><p class="hint">Straight-line yards from the course map. It leaves out OB, and the club mentions OB left on 3, 13 and 18.</p></section>`}
   ${shotList(h, r, i)}`;
 }
 /** A ball we gave up on but haven't walked up to yet. */
@@ -252,14 +252,12 @@ function viewRound(r) {
 
 // ---------- setup ----------
 function viewSetup() {
-  const n = Object.keys(S.greens).length;
   return `<header class="hero flat"><h1>Setup</h1></header><section>
     <h2>In your bag</h2>${chips('bag', Object.fromEntries(CLUBS), S.bag)}
-    <h2>Green locations</h2><p>${n} of 18 saved. With a green saved you see live yards to it. The app takes a first guess from where your ball lands on the green. To set it properly, stand mid-green and use Save a spot. ${S.spots.length} other spots saved.</p>
-    ${PREVIEW ? '' : `<button class="alt" data-a="osm">Look for them on OpenStreetMap</button>`}
+    <h2>Course map</h2><p>All 18 greens are built in. If one looks off, stand mid-green and use Save a spot. You’ve saved ${S.spots.length} so far.</p>
     <h2>Backup</h2><p>Rounds live only on this phone. If the app’s data is cleared or you switch phones, a backup file is the only copy.${S.lastBackup ? ` Last backup ${esc(when(S.lastBackup))}.` : ''}</p>
-    ${PREVIEW ? '<p class="hint">Backup files are off in this preview.</p>' : `<button class="alt" data-a="backup">Save a backup file</button><label class="alt file">Restore from a backup<input type="file" id="restore" accept="application/json,.json"></label>`}
-    <p class="hint">Wind is the forecast for the area from <a href="https://open-meteo.com/">Open-Meteo</a>, not a reading at the tee. To get it, your rough location goes to them, and nothing else leaves the phone. Green lookups use © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Scorecard from GolfPass, December 2026.</p></section>`;
+    <button class="alt" data-a="backup">Save a backup file</button><label class="alt file">Restore from a backup<input type="file" id="restore" accept="application/json,.json"></label>
+    <p class="hint">Wind is the forecast for the area from <a href="https://open-meteo.com/">Open-Meteo</a>, not a reading at the tee. To get it, your rough location goes to them, and nothing else leaves the phone. Course map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, open under ODbL; hazards aren’t checked on the ground. Scorecard from GolfPass, December 2026.</p></section>`;
 }
 
 // ---------- sheets ----------
@@ -295,7 +293,7 @@ function draw(top = false) {
 function onFix() {
   if (tab !== 'play' || !active() || !$('#big')) return;
   const x = reading();
-  $('#big').textContent = x.big; $('#small').textContent = x.small; $('#sig').textContent = x.sig; $('#sig').className = x.poor ? 'poor' : ''; $('#wind').textContent = windText(x.line);
+  $('#big').textContent = x.big; $('#small').textContent = x.small; $('#edges').textContent = x.edges; $('#flown').textContent = x.flown; if ($('#hazards')) $('#hazards').innerHTML = hazardRows(x); $('#sig').textContent = x.sig; $('#sig').className = x.poor ? 'poor' : ''; $('#wind').textContent = windText(x.line);
   $('.art').outerHTML = holeArt(active(), active().hole);
 }
 async function refreshWind() {
@@ -313,7 +311,6 @@ const saveHole = () => { persist(active()); draw(); };
 function goHole(i) {
   const r = active();
   r.hole = i;
-  if (PREVIEW) sim.tee(i);
   persist(r); draw(true);
 }
 function lastShot(fn) { const s = cur()?.shots.at(-1); if (s) { fn(s); saveHole(); } }
@@ -363,9 +360,7 @@ const A = {
   }),
   wrong() { const r = active(); A.edit(`${r.id}|${r.hole}|${cur().shots.length - 1}`); },
   green: () => withFix((pos) => {
-    const r = active(), h = cur(), prev = h.shots.at(-1); L.closeLastShot(h, pos); h.onGreen = true;
-    // A ball on the green is a decent first guess at where the green is, until a better spot is saved.
-    if (pos && !S.greens[r.hole + 1]) { S.greens[r.hole + 1] = { ...pos, from: 'ball' }; persist('settings'); }
+    const h = cur(), prev = h.shots.at(-1); L.closeLastShot(h, pos); h.onGreen = true;
     const y = prev && !prev.mulligan && L.shotYards(prev); toast(y ? `${clubName(prev.club)} went ${yd(y)} yards` : pos ? 'On the green' : 'On the green, but with no GPS position', !pos);
     saveHole(); scrollTo(0, 0);
   }),
@@ -414,16 +409,6 @@ const A = {
   },
   filter(v) { clubFilter = v; draw(); }, clubinfo(v) { sheet(clubSheet(v)); },
   bag(v) { S.bag = CLUBS.map((c) => c[0]).filter((c) => toggle(S.bag, v).includes(c)); persist('settings'); draw(); },
-  async osm() {
-    toast('Looking…');
-    try {
-      const found = L.greensFromOSM(await findGreens()), n = Object.keys(found).length;
-      // Spots you saved yourself win over the map.
-      for (const [k, g] of Object.entries(found)) if (S.greens[k]?.from !== 'me') S.greens[k] = g;
-      if (n) persist('settings');
-      draw(); toast(n ? `Found ${n} greens` : 'No numbered holes are mapped there yet. Save greens as you play.', !n);
-    } catch (e) { console.warn(e); toast('Couldn’t reach OpenStreetMap. Try again with a better signal.', true); }
-  },
   async backup() {
     const name = `golf-backup-${new Date().toLocaleDateString('en-CA')}.json`;
     const file = new File([JSON.stringify({ app: 'golf', v: 1, settings: S, rounds })], name, { type: 'application/json' });
@@ -433,7 +418,6 @@ const A = {
       S.lastBackup = Date.now(); persist('settings'); draw();
     } catch (e) { if (e.name !== 'AbortError') toast('The backup didn’t save. Try again.', true); }
   },
-  'sim-walk'() { sim.walk(); onFix(); toast('You’re at your ball'); },
 };
 
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) A[b.dataset.a](b.dataset.v); });
@@ -459,13 +443,11 @@ $('#sheet').addEventListener('close', () => { editing = null; });
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopGPS(); else { draw(); refreshWind(); } });
 addEventListener('online', () => { refreshWind(); fillMissingWind(); });
 
-let sim = null;
 async function boot() {
   const d = await store.load();
   rounds = d.rounds; if (d.settings) S = { ...S, ...d.settings };
   if (!active()) S.activeId = null;
-  if (PREVIEW) { const m = await import('./preview.js'); sim = m.makeSim(() => ({ S, round: active(), par: COURSE.par, tees: tees(active()) })); if (!rounds.length) { rounds = m.sampleRounds(S); setup.pals = []; } S.greens = m.greens(COURSE.tees[S.tee]); if (active()) sim.tee(active().hole); }
   draw();
 }
 boot().then(() => { refreshWind(); fillMissingWind(); }).catch((e) => { console.error(e); $('#view').innerHTML = '<p class="boot">Couldn’t open your saved rounds. If this is a private browsing window, open the app in a normal one.</p>'; });
-if (!PREVIEW && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('offline copy', e));
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('offline copy', e));

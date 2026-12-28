@@ -149,13 +149,28 @@ export function suggestClub(stocks, yards) {
   return best && Math.abs(best.stock - yards) <= 15 ? best.club : null;
 }
 
-/** Hole number -> green point, from OpenStreetMap golf=hole lines, which run tee to green. */
-export function greensFromOSM(json) {
-  const out = {};
-  for (const w of json.elements || []) {
-    const n = Number(w.tags?.ref);
-    const end = w.geometry?.at(-1);
-    if (w.tags?.golf === 'hole' && n >= 1 && n <= 18 && end) out[n] = { lat: end.lat, lng: end.lon, from: 'osm' };
+const pt = ([lat, lng]) => ({ lat, lng });
+/** Yards along and right of a line of play that starts at `from` and heads `line` degrees. */
+export function project(from, line, p) {
+  const d = yardsBetween(from, p), a = rad(bearing(from, p) - line);
+  return { along: d * Math.cos(a), right: d * Math.sin(a), d };
+}
+/** Front and back edge of a green as seen from where you stand. */
+export function greenEdges(me, hole) {
+  const line = bearing(me, pt(hole.middle));
+  const along = hole.green.map((p) => project(me, line, pt(p)).along);
+  return { front: Math.min(...along), back: Math.max(...along) };
+}
+/** Bunkers and water still in front of you on a hole, nearest first: yards to reach and yards to clear. */
+export function hazardsAhead(me, hole, toGreen) {
+  const line = bearing(me, pt(hole.middle));
+  const list = [];
+  for (const h of hole.hazards) {
+    const ps = h.shape.map((p) => project(me, line, pt(p)));
+    const reach = Math.min(...ps.map((p) => p.d)), clear = Math.max(...ps.map((p) => p.d));
+    if (ps.every((p) => p.along < 5) || reach > toGreen + 30) continue;
+    const twin = list.find((x) => x.type === h.type && x.side === h.side && reach < x.clear + 10 && clear > x.reach - 10);
+    if (twin) { twin.reach = Math.min(twin.reach, reach); twin.clear = Math.max(twin.clear, clear); } else list.push({ type: h.type, side: h.side, reach, clear });
   }
-  return out;
+  return list.sort((a, b) => a.reach - b.reach);
 }

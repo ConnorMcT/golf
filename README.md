@@ -7,4 +7,4 @@ All rounds and positions stay on your phone. Setup > Save a backup file makes a 
 - Plain HTML and JavaScript, no build step. GitHub Pages serves the main branch from the root.
 - Bump `VERSION` in `sw.js` with every change, or phones keep the old copy.
 - Tests: `node --test test/logic.test.mjs`
-- `sh build-preview.sh` makes a click-through version with simulated GPS in `dist-preview/`.
+- `map.js` holds greens, bunkers and water from OpenStreetMap (© OpenStreetMap contributors, ODbL).

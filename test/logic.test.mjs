@@ -61,8 +61,18 @@ test('greens and fairways', () => {
   assert.deepEqual(r.fir, [1, 2]);
   assert.deepEqual(r.gir, [1, 2]);
 });
-test('OSM hole lines give greens by number', () => {
-  const g = L.greensFromOSM({ elements: [{ tags: { golf: 'hole', ref: '4' }, geometry: [{ lat: 1, lon: 2 }, { lat: 3, lon: 4 }] }, { tags: { golf: 'hole' }, geometry: [{ lat: 1, lon: 1 }] }] });
-  assert.deepEqual(Object.keys(g), ['4']);
-  assert.equal(g[4].lat, 3);
+test('the course map matches the card and reads left and right properly', async () => {
+  const { MAP } = await import('../map.js');
+  assert.equal(MAP.length, 18);
+  MAP.forEach((h, i) => {
+    const pts = h.line.map(([lat, lng]) => ({ lat, lng }));
+    const len = pts.slice(1).reduce((n, p, k) => n + L.yardsBetween(pts[k], p), 0);
+    assert.ok(Math.abs(len - COURSE.tees.Blue[i]) < 6, `hole ${i + 1} ${len}`);
+    const mid = L.yardsBetween(pts[0], pts.at(-1)), e = L.greenEdges(pts[0], h);
+    assert.ok(e.front < mid && mid < e.back && e.back - e.front < 60, `green ${i + 1}`);
+  });
+  const [lat, lng] = MAP[0].tee;
+  const hz = L.hazardsAhead({ lat, lng }, MAP[0], 470);
+  assert.ok(hz.some((h) => h.type === 'water' && h.side === 'right'));
+  assert.ok(hz.every((h) => h.clear >= h.reach));
 });

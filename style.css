@@ -16,12 +16,11 @@ button,input{font:inherit;color:inherit}button{cursor:pointer;touch-action:manip
 section{padding:0 16px}
 .hero{background:var(--rough);color:#fff;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 14px}.hero p{margin:6px 0 0}.hero.flat{padding-bottom:20px;background:var(--deep)}
 .holebar{display:grid;grid-template-columns:48px 1fr 48px;text-align:center;align-items:center}.holebar button,.back{height:48px;border:0;background:none;font-size:34px;line-height:1}.back{font-size:17px;padding:0}
-.art{display:block;width:calc(100% + 32px);margin:0 -16px}.fw{fill:var(--fair)}.box{fill:#7db75f}.sand{fill:var(--sand)}.grn{fill:var(--grn)}.cup{fill:var(--deep)}.pin{stroke:#fff;stroke-width:2.5}.flag{fill:var(--flag)}
+.art{display:block;width:calc(100% + 32px);margin:0 -16px}.fw{fill:none;stroke:var(--fair);stroke-linecap:round;stroke-linejoin:round}.bunker{fill:var(--sand)}.water{fill:#5cb3e6}.grn{fill:var(--grn)}.pin{stroke:#fff;stroke-width:2.5}.flag{fill:var(--flag)}
 .fly{fill:none;stroke:#fff;stroke-width:2;stroke-dasharray:5 4}.ball{fill:#fff;stroke:var(--deep);stroke-width:1.5}.halo{fill:#fff;opacity:.35}.me{fill:var(--flag);stroke:#fff;stroke-width:2}
 .read{display:flex;align-items:center;gap:12px}.read strong{font-size:68px;line-height:.95;font-variant-numeric:tabular-nums}
 .wind{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 14px;font-size:15px}.poor{color:#ffd977}
 .tally{display:flex;align-items:center;gap:18px;padding:4px 16px;border-bottom:1px solid var(--line)}.tally b{font-size:18px}.tally button{margin-left:auto;min-height:44px;border:0;background:none;text-decoration:underline}
-.sim{margin:0;padding:6px 16px;background:var(--sand);color:#06283a;font-size:15px;display:flex;justify-content:space-between;align-items:center;gap:10px}.sim button{flex:none;min-height:44px;border:0;border-radius:8px;background:#06283a;color:#fff;padding:0 14px;font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chips+.chips{margin-top:8px}
 .chips button{min-height:46px;min-width:46px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--fill)}
 .chips button[aria-pressed=true]{background:var(--on);color:var(--onink);border-color:var(--on);font-weight:600}
