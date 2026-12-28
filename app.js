@@ -23,7 +23,7 @@ const LENGTHS = { 18: '18 holes', front: 'Front 9', back: 'Back 9' };
 const SPOTS = { pin: 'Pin today', middle: 'Middle of green', front: 'Front of green', back: 'Back of green', water: 'Water', bunker: 'Bunker', ob: 'OB line', trees: 'Trees', layup: 'Good layup spot' };
 const PUTTS = { tap: 'Under 3 ft', short: '3–10 ft', mid: '10–25 ft', long: '25 ft+' };
 
-let S = { tee: 'White', bag: ['D', '3W', '5W', '4H', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'], pals: [], greens: {}, spots: [], activeId: null, lastBackup: null };
+let S = { tee: 'Blue', bag: ['D', '3W', '5W', '4H', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'], pals: [], greens: {}, spots: [], activeId: null, lastBackup: null };
 let rounds = [];
 let tab = 'play';
 let openRound = null;
@@ -155,7 +155,7 @@ function viewPlay() {
   const sug = x.toGreen && x.toGreen > 30 ? L.suggestClub(stocks(), x.toGreen) : null;
   return `<header class="hero">
     <div class="holebar"><button data-a="hole" data-v="-1" aria-label="Previous hole">‹</button>
-      <h1>Hole ${i + 1}<small>Par ${par} · ${tees(r)[i]} yd · index ${COURSE.si[i]}</small></h1>
+      <h1>Hole ${i + 1}<small>Par ${par} · ${tees(r)[i]} yd on the card</small></h1>
       <button data-a="hole" data-v="1" aria-label="Next hole">›</button></div>
     ${holeArt(r, i)}
     <div class="read"><strong id="big">${x.big}</strong><span id="small">${esc(x.small)}</span></div>
@@ -464,7 +464,7 @@ async function boot() {
   const d = await store.load();
   rounds = d.rounds; if (d.settings) S = { ...S, ...d.settings };
   if (!active()) S.activeId = null;
-  if (PREVIEW) { const m = await import('./preview.js'); sim = m.makeSim(() => ({ S, round: active(), par: COURSE.par, tees: tees(active()) })); if (!rounds.length) { rounds = m.sampleRounds(S); setup.pals = []; } S.greens = m.greens(COURSE.tees.White); if (active()) sim.tee(active().hole); }
+  if (PREVIEW) { const m = await import('./preview.js'); sim = m.makeSim(() => ({ S, round: active(), par: COURSE.par, tees: tees(active()) })); if (!rounds.length) { rounds = m.sampleRounds(S); setup.pals = []; } S.greens = m.greens(COURSE.tees[S.tee]); if (active()) sim.tee(active().hole); }
   draw();
 }
 boot().then(() => { refreshWind(); fillMissingWind(); }).catch((e) => { console.error(e); $('#view').innerHTML = '<p class="boot">Couldn’t open your saved rounds. If this is a private browsing window, open the app in a normal one.</p>'; });
