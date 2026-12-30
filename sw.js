@@ -1,5 +1,5 @@
 // Keeps the app itself on the phone so it opens with no signal. Bump VERSION with every release.
-const VERSION = 'golf-12';
+const VERSION = 'golf-13';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'logic.js', 'course.js', 'map.js', 'elevation.js', 'store.js', 'device.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2'];
 // Golf courses have patchy signal, and one failed file used to throw the whole update away. So each file gets

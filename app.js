@@ -5,7 +5,7 @@ import * as store from './store.js';
 import * as L from './logic.js';
 import { gps, startGPS, stopGPS, mark, getFix, currentWind, backfillWind } from './device.js';
 
-const VERSION = 12; // same number as in sw.js
+const VERSION = 13; // same number as in sw.js
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const yd = (n) => (n == null ? '–' : Math.round(n));
@@ -26,7 +26,7 @@ const GAMES = { stroke: 'Stroke play', match: 'Match play', skins: 'Skins', stab
 const LENGTHS = { 18: '18 holes', 9: '9 holes' };
 /** Index of the hole the round starts on. Rounds saved before `first` existed only started on 10 for a back nine. */
 const firstHole = (r) => r.first ?? (r.length === 'back' ? 9 : 0);
-const SPOTS = { pin: 'Pin today', middle: 'Middle of green', front: 'Front of green', back: 'Back of green', water: 'Water', bunker: 'Bunker', ob: 'OB line', trees: 'Trees', layup: 'Good layup spot' };
+const SPOTS = { pin: 'Pin today', middle: 'Middle of green', front: 'Front of green', back: 'Back of green', water: 'Water', bunker: 'Bunker', trees: 'Trees', layup: 'Good layup spot' };
 const PUTTS = { tap: 'Under 3 ft', short: '3–10 ft', mid: '10–25 ft', long: '25 ft+' };
 
 let S = { tee: 'Blue', bag: ['D', '3W', '5W', '4H', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'], pals: [], greens: {}, spots: [], teeLog: [], typed: {}, activeId: null, lastBackup: null };
@@ -132,7 +132,7 @@ function holeArt(round, i) {
 /** The rest of the hole from above, green at the top: yards on the trouble, and where the club should finish. */
 function caddy(r, x) {
   const m = MAP[r.hole], W = 390, H = 270, from = x.from, up = L.bearing(from, x.aim);
-  const spots = S.spots.filter((s) => s.hole === r.hole + 1 && ['water', 'bunker', 'ob', 'trees', 'layup'].includes(s.kind)).map((s) => ({ s, q: L.project(from, up, s) })).filter(({ q }) => q.along > 5);
+  const spots = S.spots.filter((s) => s.hole === r.hole + 1 && ['water', 'bunker', 'trees', 'layup'].includes(s.kind)).map((s) => ({ s, q: L.project(from, up, s) })).filter(({ q }) => q.along > 5);
   const see = [from, x.aim, x.via, ...m.green.map(ll), ...x.hazards.flatMap((h) => h.at.map(ll)), ...(x.zone ? [x.zone.at] : [])].map((p) => L.project(from, up, p));
   const top = Math.max(60, ...see.map((q) => q.along)), l = Math.min(-20, ...see.map((q) => q.right)), rt = Math.max(20, ...see.map((q) => q.right));
   const k = Math.min((H - 56) / top, (W - 90) / (rt - l)), cx = W / 2 - ((l + rt) / 2) * k, y0 = H - 24;
@@ -165,7 +165,7 @@ function caddy(r, x) {
     ${m.hazards.map((h) => `<path class="${h.type}" d="M${path(h.shape)}Z"/>`).join('')}
     <path class="grn" d="M${path(m.green)}Z"/><path class="pin" d="M${px} ${py}v-22"/><path class="flag" d="M${px} ${py - 22}l14 4-14 5z"/>
     <path class="fly" d="M${xy(from)}L${xy(x.via)}L${xy(x.aim)}"/>
-    ${zone}${spots.map(({ s, q }) => { const [sx, sy] = at(s); return `<circle cx="${sx}" cy="${sy}" r="4" class="spot"/>${label(sx, sy, `${s.kind === 'ob' ? 'OB' : s.kind} ${yd(q.d)}`, q.right < 0 ? 'left' : 'right')}`; }).join('')}
+    ${zone}${spots.map(({ s, q }) => { const [sx, sy] = at(s); return `<circle cx="${sx}" cy="${sy}" r="4" class="spot"/>${label(sx, sy, `${s.kind} ${yd(q.d)}`, q.right < 0 ? 'left' : 'right')}`; }).join('')}
     ${marks}<circle cx="${cx}" cy="${y0}" r="10" class="halo"/><circle cx="${cx}" cy="${y0}" r="5" class="me"/></svg>`;
 }
 
@@ -276,7 +276,7 @@ function viewPlay() {
     ${last ? viewLast(last, h.shots.length) : ''}
     ${r.two ? `<button class="link" data-a="pickup">Pick up ball ${ballOf(r) + 1} on this hole</button>` : ''}
   </section>`}
-  ${h.done || h.onGreen ? '' : `<section><h2>Trouble ahead</h2><dl id="hazards">${hazardRows(x)}</dl><p class="hint">Straight-line yards from the course map. It leaves out OB, and the club mentions OB left on 3, 13 and 18.</p></section>`}
+  ${h.done || h.onGreen ? '' : `<section><h2>Trouble ahead</h2><dl id="hazards">${hazardRows(x)}</dl><p class="hint">Straight-line yards from the course map.</p></section>`}
   ${shotList(h, r, i, ballOf(r))}`;
 }
 const ballPicker = (r, i) => `<div class="chips two balls">${balls(r).map((b, k) => {
